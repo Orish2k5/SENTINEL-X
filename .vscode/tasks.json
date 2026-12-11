@@ -6,6 +6,7 @@
       "type": "shell",
       "command": "powershell",
       "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/tools/scripts/run_tests.ps1"],
+      "options": { "env": { "SX_GCC": "E:/msys64/ucrt64/bin/gcc.exe" } },
       "group": { "kind": "test", "isDefault": true },
       "problemMatcher": ["$gcc"]
     }
