@@ -10,6 +10,9 @@
     "-I${workspaceFolder}/firmware/stm32/App/security/Inc",
     "-I${workspaceFolder}/firmware/stm32/App/storage/Inc",
     "-I${workspaceFolder}/firmware/stm32/App/system/Inc",
+    "-I${workspaceFolder}/firmware/stm32/Middlewares/mbedtls/include/mbedtls",
+    "-I${workspaceFolder}/firmware/stm32/Middlewares/mbedtls/include/psa",
+    "-I${workspaceFolder}/firmware/stm32/Middlewares/mbedtls/library",
     "-I${workspaceFolder}/protocol/c",
     "-I${workspaceFolder}/firmware/stm32/Core/Inc"
   ],

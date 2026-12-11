@@ -12,6 +12,9 @@
         "${workspaceFolder}/firmware/stm32/App/security/Inc",
         "${workspaceFolder}/firmware/stm32/App/storage/Inc",
         "${workspaceFolder}/firmware/stm32/App/system/Inc",
+        "${workspaceFolder}/firmware/stm32/Middlewares/mbedtls/include/mbedtls",
+        "${workspaceFolder}/firmware/stm32/Middlewares/mbedtls/include/psa",
+        "${workspaceFolder}/firmware/stm32/Middlewares/mbedtls/library",
         "${workspaceFolder}/firmware/stm32/Core/Inc"
       ],
       "defines": [
