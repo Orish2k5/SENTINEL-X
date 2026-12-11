@@ -1,0 +1,13 @@
+{
+"args": [
+    "-Wall",
+    "-Wextra",
+    "-g3",
+    "-std=c11",
+    "-Ifirmware/stm32/Core/Inc",
+    "-Iprotocol/c",
+    "tests/c/output/test_protocol_core.c",
+    "-o",
+    "tests/c/output/output/test_protocol_core.exe"
+]
+}

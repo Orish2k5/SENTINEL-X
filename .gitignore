@@ -55,7 +55,9 @@ sdkconfig
 sdkconfig.old
 
 # IDE / editor local state
-.vscode/
+.vscode/*
+!.vscode/tasks.json
+!.vscode/c_cpp_properties.json
 .idea/
 *.swp
 *.swo
