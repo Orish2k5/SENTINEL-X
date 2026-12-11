@@ -18,7 +18,7 @@ foreach ($Required in @(
     (Join-Path $MbedRoot 'include/mbedtls/sx_mbedtls_config.h'),
     (Join-Path $MbedRoot 'library/md.c'),
     (Join-Path $MbedRoot 'library/sha256.c'),
-    (Join-Path $TestSource '')
+    $TestSource
 )) {
     if (-not (Test-Path -LiteralPath $Required -PathType Leaf)) {
         throw "Required file not found: $Required. Run Install-MbedTLS-3.6.8.ps1 first."
