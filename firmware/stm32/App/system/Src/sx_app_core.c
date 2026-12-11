@@ -144,6 +144,31 @@ static bool sx_policy_struct_valid(const sx_policy_v1_t *policy)
     return true;
 }
 
+/*
+ * Highest level the active policy lets SET_LEVEL reach. SET_OUTPUT(on) and a
+ * policy update must never exceed it, otherwise SET_OUTPUT would bypass the
+ * SET_LEVEL limit. Returns 1000 when the policy has no SET_LEVEL entry.
+ */
+static uint16_t sx_policy_level_cap(const sx_policy_v1_t *policy, uint16_t *floor_level)
+{
+    uint8_t i;
+
+    *floor_level = 0u;
+    if (policy == NULL) {
+        return 0u;
+    }
+    for (i = 0u; i < policy->entry_count; ++i) {
+        const sx_policy_entry_t *entry = &policy->entries[i];
+        if (entry->command_code == SX_OP_SET_LEVEL) {
+            if (entry->allowed == 1u) {
+                *floor_level = entry->min_value;
+            }
+            return entry->max_value;
+        }
+    }
+    return 1000u;
+}
+
 static bool sx_policy_allows_command(const sx_policy_v1_t *policy,
                                      const sx_command_t *command)
 {
@@ -165,6 +190,31 @@ static bool sx_policy_allows_command(const sx_policy_v1_t *policy,
     return false;
 }
 
+/* Called after a policy becomes active: never keep running above its level cap. */
+static void sx_enforce_policy_on_output(sx_app_core_t *app)
+{
+    uint16_t floor_level;
+    uint16_t cap;
+
+    if ((app == NULL) || !app->policy_valid) {
+        return;
+    }
+    cap = sx_policy_level_cap(&app->active_policy, &floor_level);
+    if (app->last_nonzero_level_permille > cap) {
+        app->last_nonzero_level_permille = cap;
+    }
+    if ((app->output_state == 1u) && (app->output_level_permille > cap)) {
+        if ((cap == 0u) || (app->output.set_level_permille == NULL) ||
+            !app->output.set_level_permille(app->output.context, cap)) {
+            (void)sx_force_output_off(app);
+        } else {
+            app->output_level_permille = cap;
+        }
+    } else if ((app->output_state == 255u) || (app->output_level_permille == 65535u)) {
+        (void)sx_force_output_off(app);
+    }
+}
+
 static bool sx_apply_command(sx_app_core_t *app, const sx_command_t *command)
 {
     uint16_t level;
@@ -181,6 +231,19 @@ static bool sx_apply_command(sx_app_core_t *app, const sx_command_t *command)
         level = app->last_nonzero_level_permille;
         if (level == 0u) {
             level = 1000u;
+        }
+        if (app->policy_valid) {
+            uint16_t floor_level;
+            uint16_t cap = sx_policy_level_cap(&app->active_policy, &floor_level);
+            if (level > cap) {
+                level = cap;
+            }
+            if (level < floor_level) {
+                level = floor_level;
+            }
+            if (level == 0u) {
+                return false; /* Policy leaves no permitted non-zero level. */
+            }
         }
         if ((app->output.set_level_permille == NULL) ||
             !app->output.set_level_permille(app->output.context, level)) {
@@ -272,6 +335,9 @@ sx_app_result_t sx_app_process_envelope(sx_app_core_t *app,
 
     if (view.message_type == SX_MSG_CMD) {
         if (!sx_command_decode(&view, &command, &parse_error)) {
+            if (parse_error == SX_ENVELOPE_ERR_RANGE) {
+                return sx_result(app, SX_APP_RESULT_PARAMETER_INVALID, 0u);
+            }
             return sx_result(app,
                 (view.operation_code == SX_OP_SET_OUTPUT) ||
                 (view.operation_code == SX_OP_SET_LEVEL) ||
@@ -280,11 +346,17 @@ sx_app_result_t sx_app_process_envelope(sx_app_core_t *app,
                 0u);
         }
     } else if (view.message_type == SX_MSG_POLICY_UPDATE) {
-        if ((view.operation_code != SX_OP_POLICY_UPDATE) ||
-            !sx_policy_v1_decode(view.payload, view.payload_len,
+        if (view.operation_code != SX_OP_POLICY_UPDATE) {
+            return sx_result(app, SX_APP_RESULT_UNKNOWN_COMMAND, 0u);
+        }
+        if (!sx_policy_v1_decode(view.payload, view.payload_len,
                                  app->policy_valid ? app->active_policy.version : 0u,
                                  &new_policy, &parse_error)) {
-            return sx_result(app, SX_APP_RESULT_PARAMETER_INVALID, 0u);
+            return sx_result(app,
+                (parse_error == SX_ENVELOPE_ERR_POLICY_VERSION)
+                    ? SX_APP_RESULT_POLICY_VERSION_INVALID
+                    : SX_APP_RESULT_PARAMETER_INVALID,
+                0u);
         }
     } else {
         return sx_result(app, SX_APP_RESULT_FRAME_INVALID, 0u);
@@ -304,12 +376,12 @@ sx_app_result_t sx_app_process_envelope(sx_app_core_t *app,
     if (view.message_type == SX_MSG_POLICY_UPDATE) {
         if ((app->policy_store.commit == NULL) ||
             !app->policy_store.commit(app->policy_store.context, &new_policy)) {
-            app->policy_valid = false;
-            sx_force_output_off(app);
+            /* Contract 3.9: a failed update keeps the previous policy active. */
             return sx_result(app, SX_APP_RESULT_PERSISTENCE_FAILED, 0u);
         }
         app->active_policy = new_policy;
         app->policy_valid = true;
+        sx_enforce_policy_on_output(app);
         return sx_result(app, SX_APP_RESULT_SUCCESS, 1u);
     }
 
@@ -373,11 +445,14 @@ void sx_app_tick(sx_app_core_t *app, uint32_t now_ms)
     if (app == NULL) {
         return;
     }
-    if (!app->link_seen || ((uint32_t)(now_ms - app->last_link_status_ms) > SX_LINK_TIMEOUT_MS) ||
-        !app->link_online) {
-        sx_force_output_off(app);
-    }
-    if (!app->storage_ready || !app->replay_guard.ready) {
-        sx_force_output_off(app);
+    bool must_be_off = !app->link_seen ||
+        ((uint32_t)(now_ms - app->last_link_status_ms) > SX_LINK_TIMEOUT_MS) ||
+        !app->link_online ||
+        !app->storage_ready || !app->replay_guard.ready;
+
+    /* Edge-triggered: do not hammer the GPIOs every loop once the output is known OFF.
+     * An unknown state (255 / 65535) after a failed force-off is retried each tick. */
+    if (must_be_off && ((app->output_state != 0u) || (app->output_level_permille != 0u))) {
+        (void)sx_force_output_off(app);
     }
 }

@@ -146,7 +146,7 @@ void SX_STM32_UartErrorCallback(UART_HandleTypeDef *huart)
 {
     if ((huart == NULL) || (huart->Instance != USART1) || !sx_uart_adapter_initialized) return;
     sx_uart_rx_ring.overflow = true;
-    (void)HAL_UART_AbortReceive(&huart1);
+    (void)HAL_UART_AbortReceive_IT(&huart1);
     (void)HAL_UART_Receive_IT(&huart1, &sx_uart_rx_byte, 1u);
 }
 
@@ -161,9 +161,16 @@ void SX_STM32_Process(sx_app_core_t *app, uint32_t now_ms)
         sx_uart_parser_reset(&sx_uart_parser);
         sx_app_force_off(app);
     }
-    if (sx_uart_parser_is_active(&sx_uart_parser) &&
-        ((uint32_t)(now_ms - sx_last_rx_byte_ms) > SX_UART_FRAME_TIMEOUT_MS)) {
-        sx_uart_parser_reset(&sx_uart_parser);
+    if (sx_uart_parser_is_active(&sx_uart_parser)) {
+        /*
+         * sx_last_rx_byte_ms is written by the RX ISR and may be NEWER than now_ms,
+         * which was sampled earlier. An unsigned subtraction would then wrap to a
+         * huge value and wrongly reset a frame that is still being received.
+         */
+        int32_t idle_ms = (int32_t)(now_ms - sx_last_rx_byte_ms);
+        if (idle_ms > (int32_t)SX_UART_FRAME_TIMEOUT_MS) {
+            sx_uart_parser_reset(&sx_uart_parser);
+        }
     }
 
     while (sx_byte_ring_pop(&sx_uart_rx_ring, &byte)) {

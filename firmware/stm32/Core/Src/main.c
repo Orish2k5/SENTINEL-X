@@ -21,7 +21,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "sx_runtime.h"
+#include "sx_stm32_adapter.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -87,7 +88,8 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
+  /* Drive the TB6612 control pins low before clocks/peripherals are configured. */
+  SX_Runtime_EarlySafeInit();
   /* USER CODE END Init */
 
   /* Configure the system clock */
@@ -105,7 +107,14 @@ int main(void)
   MX_I2C1_Init();
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
-
+  if (SX_Runtime_Init() != SX_RUNTIME_OK) {
+    /* Fail closed: stay in the safe state, never actuate. */
+    SX_Runtime_ForceSafe();
+    while (1) {
+      SX_Runtime_ForceSafe();
+      HAL_Delay(100U);
+    }
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -115,6 +124,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    SX_Runtime_Process();
   }
   /* USER CODE END 3 */
 }
@@ -412,7 +422,15 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+  SX_STM32_UartRxCompleteCallback(huart);
+}
 
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+  SX_STM32_UartErrorCallback(huart);
+}
 /* USER CODE END 4 */
 
 /**
@@ -423,6 +441,8 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
+  /* Never leave the motor driver energised when spinning here. */
+  SX_STM32_ForceOutputOffEarly();
   __disable_irq();
   while (1)
   {

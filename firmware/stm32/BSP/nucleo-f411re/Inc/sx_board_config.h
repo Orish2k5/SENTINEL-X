@@ -28,6 +28,11 @@
 #define SX_TB6612_STBY_GPIO_PIN       GPIO_PIN_0
 
 #define SX_AT24C256_I2C_ADDRESS_7BIT  0x50u
-#define SX_AT24C256_I2C_TIMEOUT_MS    25u
+/*
+ * A 256-byte journal read at 100 kHz takes about 24 ms on the wire, so a 25 ms
+ * timeout is far too tight. 100 ms leaves margin; the ACK-polling write loop
+ * also uses this as its upper bound (AT24C256 tWR is at most 5 ms).
+ */
+#define SX_AT24C256_I2C_TIMEOUT_MS    100u
 
 #endif /* SX_BOARD_CONFIG_H */

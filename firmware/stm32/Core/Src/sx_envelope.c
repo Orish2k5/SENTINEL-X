@@ -126,8 +126,12 @@ bool sx_command_decode(const sx_envelope_view_t *view, sx_command_t *command,
 
     switch (view->operation_code) {
     case SX_OP_SET_OUTPUT:
-        if ((view->payload_len != 2u) || (view->payload[0] != 1u) || (view->payload[1] > 1u)) {
+        if ((view->payload_len != 2u) || (view->payload[0] != 1u)) {
             sx_set_error(error, SX_ENVELOPE_ERR_COMMAND);
+            return false;
+        }
+        if (view->payload[1] > 1u) {
+            sx_set_error(error, SX_ENVELOPE_ERR_RANGE);
             return false;
         }
         command->selector = view->payload[0];
@@ -142,7 +146,7 @@ bool sx_command_decode(const sx_envelope_view_t *view, sx_command_t *command,
         command->selector = view->payload[0];
         command->value = sx_read_u16_be(&view->payload[1]);
         if (command->value > 1000u) {
-            sx_set_error(error, SX_ENVELOPE_ERR_COMMAND);
+            sx_set_error(error, SX_ENVELOPE_ERR_RANGE);
             return false;
         }
         break;
@@ -206,7 +210,11 @@ bool sx_policy_v1_decode(const uint8_t *payload, uint16_t payload_len,
     count = payload[6];
     flags = payload[7];
 
-    if ((version <= active_policy_version) || (rate < 1u) || (rate > 20u) ||
+    if (version <= active_policy_version) {
+        sx_set_error(error, SX_ENVELOPE_ERR_POLICY_VERSION);
+        return false;
+    }
+    if ((rate < 1u) || (rate > 20u) ||
         (count < 1u) || (count > 8u) || ((flags & 0xFEu) != 0u)) {
         sx_set_error(error, SX_ENVELOPE_ERR_POLICY);
         return false;

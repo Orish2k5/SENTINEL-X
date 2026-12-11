@@ -517,6 +517,147 @@ static void test_output_adapter_failure_is_not_reported_as_success(void)
     CHECK(sequence.high_water == 1u);
 }
 
+static void link_up(sx_app_core_t *app, uint32_t now_ms)
+{
+    const uint8_t link_status[7] = {1u, 1u, 0u, 0u, 0u, 0u, 1u};
+    sx_app_process_link_status(app, link_status, now_ms);
+}
+
+static sx_app_result_t send_cmd(sx_app_core_t *app, uint8_t type, uint64_t sequence,
+                                uint16_t op, const uint8_t *payload, uint16_t len,
+                                uint32_t now_ms)
+{
+    uint8_t envelope[SX_ENVELOPE_MAX_SIZE];
+    size_t length = build_envelope(envelope, type, sequence, op, payload, len);
+    return sx_app_process_envelope(app, envelope, length, now_ms);
+}
+
+static void test_set_output_cannot_bypass_set_level_cap(void)
+{
+    sx_app_core_t app;
+    mock_sequence_store_t sequence = {0u, true, false, 0u};
+    mock_policy_store_t policy;
+    mock_output_t output = {0};
+    const uint8_t on[2] = {1u, 1u};
+    sx_app_result_t result;
+
+    init_mock_policy(&policy);
+    policy.policy.entries[1].max_value = 500u; /* SET_LEVEL capped at 500 permille */
+    CHECK(init_app(&app, &sequence, &policy, &output, true, true));
+    link_up(&app, 10u);
+
+    result = send_cmd(&app, SX_MSG_CMD, 1u, SX_OP_SET_OUTPUT, on, 2u, 20u);
+    CHECK(result.result_code == SX_APP_RESULT_SUCCESS);
+    CHECK(output.last_level == 500u);
+    CHECK(app.output_level_permille == 500u);
+}
+
+static void test_policy_update_clamps_running_output(void)
+{
+    sx_app_core_t app;
+    mock_sequence_store_t sequence = {0u, true, false, 0u};
+    mock_policy_store_t policy;
+    mock_output_t output = {0};
+    const uint8_t level_800[3] = {1u, 0x03u, 0x20u};
+    const uint8_t narrower_policy[] = {
+        0x00,0x00,0x00,0x02, 0x00,0x05, 0x02,0x00,
+        0x00,0x01,0x01,0x00,0x00,0x00,0x01,
+        0x00,0x02,0x01,0x00,0x00,0x01,0x2C /* SET_LEVEL max 300 */
+    };
+    sx_app_result_t result;
+
+    init_mock_policy(&policy);
+    CHECK(init_app(&app, &sequence, &policy, &output, true, true));
+    link_up(&app, 10u);
+
+    result = send_cmd(&app, SX_MSG_CMD, 1u, SX_OP_SET_LEVEL, level_800, 3u, 20u);
+    CHECK(result.result_code == SX_APP_RESULT_SUCCESS);
+    CHECK(app.output_level_permille == 800u);
+
+    result = send_cmd(&app, SX_MSG_POLICY_UPDATE, 2u, SX_OP_POLICY_UPDATE,
+                      narrower_policy, (uint16_t)sizeof(narrower_policy), 30u);
+    CHECK(result.result_code == SX_APP_RESULT_SUCCESS);
+    CHECK(app.active_policy.version == 2u);
+    CHECK(app.output_level_permille == 300u);
+    CHECK(output.last_level == 300u);
+}
+
+static void test_failed_policy_commit_keeps_previous_policy(void)
+{
+    sx_app_core_t app;
+    mock_sequence_store_t sequence = {0u, true, false, 0u};
+    mock_policy_store_t policy;
+    mock_output_t output = {0};
+    const uint8_t policy_payload[] = {
+        0x00,0x00,0x00,0x02, 0x00,0x05, 0x01,0x00,
+        0x00,0x01,0x01,0x00,0x00,0x00,0x01
+    };
+    sx_app_result_t result;
+
+    init_mock_policy(&policy);
+    CHECK(init_app(&app, &sequence, &policy, &output, true, true));
+    link_up(&app, 10u);
+    policy.fail_commit = true;
+
+    result = send_cmd(&app, SX_MSG_POLICY_UPDATE, 1u, SX_OP_POLICY_UPDATE,
+                      policy_payload, (uint16_t)sizeof(policy_payload), 20u);
+    CHECK(result.result_code == SX_APP_RESULT_PERSISTENCE_FAILED);
+    CHECK(app.policy_valid);
+    CHECK(app.active_policy.version == 1u);
+}
+
+static void test_result_codes_match_contract(void)
+{
+    sx_app_core_t app;
+    mock_sequence_store_t sequence = {0u, true, false, 0u};
+    mock_policy_store_t policy;
+    mock_output_t output = {0};
+    const uint8_t level_1001[3] = {1u, 0x03u, 0xE9u};
+    const uint8_t state_2[2] = {1u, 2u};
+    const uint8_t rollback_policy[] = {
+        0x00,0x00,0x00,0x01, 0x00,0x05, 0x01,0x00,
+        0x00,0x01,0x01,0x00,0x00,0x00,0x01
+    };
+    sx_app_result_t result;
+
+    init_mock_policy(&policy);
+    CHECK(init_app(&app, &sequence, &policy, &output, true, true));
+    link_up(&app, 10u);
+
+    result = send_cmd(&app, SX_MSG_CMD, 1u, SX_OP_SET_LEVEL, level_1001, 3u, 20u);
+    CHECK(result.result_code == SX_APP_RESULT_PARAMETER_INVALID);
+    result = send_cmd(&app, SX_MSG_CMD, 1u, SX_OP_SET_OUTPUT, state_2, 2u, 20u);
+    CHECK(result.result_code == SX_APP_RESULT_PARAMETER_INVALID);
+    result = send_cmd(&app, SX_MSG_POLICY_UPDATE, 1u, SX_OP_POLICY_UPDATE,
+                      rollback_policy, (uint16_t)sizeof(rollback_policy), 20u);
+    CHECK(result.result_code == SX_APP_RESULT_POLICY_VERSION_INVALID);
+    CHECK(output.set_calls == 0u);
+}
+
+static void test_tick_is_edge_triggered_once_output_is_off(void)
+{
+    sx_app_core_t app;
+    mock_sequence_store_t sequence = {0u, true, false, 0u};
+    mock_policy_store_t policy;
+    mock_output_t output = {0};
+    unsigned int baseline;
+
+    init_mock_policy(&policy);
+    CHECK(init_app(&app, &sequence, &policy, &output, true, true));
+    baseline = output.off_calls;
+    sx_app_tick(&app, 100u);
+    sx_app_tick(&app, 200u);
+    CHECK(output.off_calls == baseline); /* already OFF: no repeated GPIO writes */
+
+    output.fail_off = true;
+    app.output_state = 1u; /* pretend it was running */
+    sx_app_tick(&app, 300u);
+    CHECK(app.output_state == 255u); /* failed OFF is reported as UNKNOWN */
+    output.fail_off = false;
+    sx_app_tick(&app, 400u);
+    CHECK(app.output_state == 0u);   /* and retried on the next tick */
+}
+
 int main(void)
 {
     test_crc_and_uart_parser();
@@ -529,6 +670,11 @@ int main(void)
     test_policy_update_persists_before_activation();
     test_storage_failure_and_link_timeout();
     test_output_adapter_failure_is_not_reported_as_success();
+    test_set_output_cannot_bypass_set_level_cap();
+    test_policy_update_clamps_running_output();
+    test_failed_policy_commit_keeps_previous_policy();
+    test_result_codes_match_contract();
+    test_tick_is_edge_triggered_once_output_is_off();
 
     (void)printf("STM32 core host tests: %u checks, %u failures\n", tests_run, tests_failed);
     return tests_failed == 0u ? 0 : 1;

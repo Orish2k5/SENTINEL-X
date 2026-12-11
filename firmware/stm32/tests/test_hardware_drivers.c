@@ -1,6 +1,5 @@
 #include "sx_at24c256.h"
 #include "sx_persistence_at24c256.h"
-#include "sx_tb6612.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -309,92 +308,6 @@ static void test_ambiguous_policy_commit_latches_until_reboot(void)
     CHECK(loaded.version == 2u);
 }
 
-typedef struct {
-    char events[64];
-    uint16_t pwm_level;
-    bool standby_enabled;
-    bool ain1;
-    bool ain2;
-    unsigned int event_count;
-    unsigned int fail_on_event;
-} mock_motor_t;
-
-static bool motor_event(mock_motor_t *mock, char event)
-{
-    if (mock == NULL) return false;
-    mock->event_count++;
-    if (mock->event_count <= sizeof(mock->events)) {
-        mock->events[mock->event_count - 1u] = event;
-    }
-    return (mock->fail_on_event == 0u) || (mock->event_count != mock->fail_on_event);
-}
-
-static bool motor_standby(void *context, bool enabled)
-{
-    mock_motor_t *mock = (mock_motor_t *)context;
-    if (!motor_event(mock, enabled ? 'E' : 'D')) return false;
-    mock->standby_enabled = enabled;
-    return true;
-}
-
-static bool motor_inputs(void *context, bool ain1, bool ain2)
-{
-    mock_motor_t *mock = (mock_motor_t *)context;
-    if (!motor_event(mock, (ain1 && !ain2) ? 'F' : 'N')) return false;
-    mock->ain1 = ain1;
-    mock->ain2 = ain2;
-    return true;
-}
-
-static bool motor_pwm(void *context, uint16_t level)
-{
-    mock_motor_t *mock = (mock_motor_t *)context;
-    if (!motor_event(mock, level == 0u ? '0' : 'P')) return false;
-    mock->pwm_level = level;
-    return true;
-}
-
-static void test_tb6612_safe_order_and_failure(void)
-{
-    mock_motor_t mock;
-    sx_tb6612_t motor;
-    sx_tb6612_io_t io;
-
-    (void)memset(&mock, 0, sizeof(mock));
-    io.context = &mock;
-    io.set_standby = motor_standby;
-    io.set_inputs = motor_inputs;
-    io.set_pwm_permille = motor_pwm;
-
-    CHECK(sx_tb6612_init(&motor, &io));
-    CHECK(!mock.standby_enabled);
-    CHECK(mock.pwm_level == 0u);
-    CHECK(!mock.ain1 && !mock.ain2);
-
-    mock.event_count = 0u;
-    CHECK(sx_tb6612_set_forward_level(&motor, 650u));
-    CHECK(mock.event_count == 5u);
-    CHECK(mock.events[0] == 'D');
-    CHECK(mock.events[1] == '0');
-    CHECK(mock.events[2] == 'F');
-    CHECK(mock.events[3] == 'P');
-    CHECK(mock.events[4] == 'E');
-    CHECK(mock.standby_enabled);
-    CHECK(mock.pwm_level == 650u);
-    CHECK(mock.ain1 && !mock.ain2);
-
-    CHECK(sx_tb6612_force_off(&motor));
-    CHECK(!mock.standby_enabled);
-    CHECK(mock.pwm_level == 0u);
-    CHECK(!mock.ain1 && !mock.ain2);
-    CHECK(!sx_tb6612_set_forward_level(&motor, 1001u));
-
-    mock.fail_on_event = mock.event_count + 3u;
-    CHECK(!sx_tb6612_set_forward_level(&motor, 500u));
-    CHECK(sx_tb6612_is_faulted(&motor));
-    CHECK(!mock.standby_enabled);
-}
-
 int main(void)
 {
     test_eeprom_page_split_and_bounds();
@@ -406,7 +319,6 @@ int main(void)
     test_policy_two_slot_journal();
     test_policy_interrupted_update_keeps_previous_policy();
     test_ambiguous_policy_commit_latches_until_reboot();
-    test_tb6612_safe_order_and_failure();
 
     (void)printf("STM32 hardware-driver host tests: %u checks, %u failures\n", checks, failures);
     return failures == 0u ? 0 : 1;

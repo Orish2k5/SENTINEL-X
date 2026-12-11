@@ -52,7 +52,9 @@ typedef enum {
     SX_ENVELOPE_ERR_KEY_ID,
     SX_ENVELOPE_ERR_PAYLOAD_LENGTH,
     SX_ENVELOPE_ERR_COMMAND,
-    SX_ENVELOPE_ERR_POLICY
+    SX_ENVELOPE_ERR_POLICY,
+    SX_ENVELOPE_ERR_RANGE,          /* well-formed field, value outside absolute bounds */
+    SX_ENVELOPE_ERR_POLICY_VERSION  /* policy version not newer than the active one */
 } sx_envelope_error_t;
 
 void sx_device_id_make(uint8_t output[SX_SIZE_DEVICE_ID], const char *ascii_id);
