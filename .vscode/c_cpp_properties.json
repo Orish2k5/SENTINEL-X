@@ -1,17 +1,27 @@
 {
+  "version": 4,
   "configurations": [
     {
       "name": "windows-gcc-x64",
-      "compilerPath": "E:/msys64/ucrt64/bin/gcc.exe",
-      "cStandard": "${default}",
-      "cppStandard": "${default}",
-      "intelliSenseMode": "windows-gcc-x64",
       "includePath": [
         "${workspaceFolder}/**",
         "${workspaceFolder}/protocol/c",
-        "${workspaceFolder}/firmware/stm32/Core/Inc"
-      ]
+        "${workspaceFolder}/firmware/stm32/Core/Inc",
+        "${workspaceFolder}/firmware/stm32/BSP/eeprom_at24c256/Inc",
+        "${workspaceFolder}/firmware/stm32/BSP/nucleo-f411re/Inc",
+        "${workspaceFolder}/firmware/stm32/App/communication/Inc",
+        "${workspaceFolder}/firmware/stm32/App/security/Inc",
+        "${workspaceFolder}/firmware/stm32/App/storage/Inc",
+        "${workspaceFolder}/firmware/stm32/App/system/Inc"
+      ],
+      "defines": [
+        "USE_HAL_DRIVER",
+        "STM32F411xE"
+      ],
+      "cStandard": "${default}",
+      "intelliSenseMode": "windows-gcc-x64",
+      "cppStandard": "${default}",
+      "compilerPath": "E:/msys64/ucrt64/bin/gcc.exe"
     }
-  ],
-  "version": 4
+  ]
 }

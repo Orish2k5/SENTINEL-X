@@ -2,49 +2,12 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Build C protocol tests",
-      "type": "process",
-      "command": "gcc",
-      "args": [
-        "-std=c11",
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-        "-g3",
-        "-I",
-        "${workspaceFolder}/protocol/c",
-        "-I",
-        "${workspaceFolder}/firmware/stm32/Core/Inc",
-        "${workspaceFolder}/firmware/stm32/Core/Src/sx_crc16.c",
-        "${workspaceFolder}/firmware/stm32/Core/Src/sx_uart_frame.c",
-        "${workspaceFolder}/firmware/stm32/Core/Src/sx_envelope.c",
-        "${workspaceFolder}/firmware/stm32/Core/Src/sx_policy.c",
-        "${workspaceFolder}/firmware/stm32/tests/output/test_protocol_core.c",
-        "-o",
-        "${workspaceFolder}/firmware/stm32/tests/output/test_protocol_core.exe"
-      ],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "problemMatcher": [
-        "$gcc"
-      ],
-      "group": {
-        "kind": "build",
-        "isDefault": true
-      }
-    },
-    {
-      "label": "Run C protocol tests",
-      "type": "process",
-      "command": "${workspaceFolder}/firmware/stm32/tests/output/test_protocol_core.exe",
-      "dependsOn": "Build C protocol tests",
-      "dependsOrder": "sequence",
-      "problemMatcher": [],
-      "group": {
-        "kind": "test",
-        "isDefault": true
-      }
+      "label": "Test: all host tests",
+      "type": "shell",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/tools/scripts/run_tests.ps1"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": ["$gcc"]
     }
   ]
 }
