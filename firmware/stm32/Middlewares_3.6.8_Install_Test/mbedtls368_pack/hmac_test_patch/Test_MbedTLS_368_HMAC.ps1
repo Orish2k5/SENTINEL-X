@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
 $MbedRoot = Join-Path $ProjectRoot 'firmware/stm32/Middlewares/mbedtls'
 $PackageRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$TestSource = Join-Path $PackageRoot 'Tests/test_mbedtls_368_hmac.c'
+$TestSource = Join-Path $PackageRoot 'test_mbedtls_368_hmac.c'
 $BuildRoot = Join-Path $env:TEMP 'SENTINEL-X-MbedTLS-HMAC-Test'
 $Exe = Join-Path $BuildRoot 'test_mbedtls_368_hmac.exe'
 
