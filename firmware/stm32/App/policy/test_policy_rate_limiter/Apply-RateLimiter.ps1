@@ -6,15 +6,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
-$PayloadRoot = Join-Path $PSScriptRoot 'firmware\stm32\App\policy\test_policy_rate_limiter'
+$PayloadRoot = $PSScriptRoot
 
-$relativeFiles = @(
-    'App/policy/Inc/sx_rate_limiter.h',
-    'App/policy/Src/sx_rate_limiter.c',
-    'tests_policy_rate_limiter/test_rate_limiter.c'
+$payloadFiles = @(
+    @{ Source = '..\Inc\sx_rate_limiter.h'; Destination = 'App/policy/Inc/sx_rate_limiter.h' },
+    @{ Source = '..\Src\sx_rate_limiter.c'; Destination = 'App/policy/Src/sx_rate_limiter.c' },
+    @{ Source = 'test_rate_limiter.c'; Destination = 'tests/test_rate_limiter.c' }
 )
-foreach ($relative in $relativeFiles) {
-    $source = Join-Path $PayloadRoot $relative
+foreach ($file in $payloadFiles) {
+    $source = Join-Path -Path $PayloadRoot -ChildPath $file.Source
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
         throw "Patch payload file is missing: $source"
     }
@@ -34,6 +34,35 @@ $platform = [System.IO.File]::ReadAllText($platformPath)
 $platformHeader = [System.IO.File]::ReadAllText($platformHeaderPath)
 $runtime = [System.IO.File]::ReadAllText($runtimePath)
 $cproject = [System.IO.File]::ReadAllText($cprojectPath)
+
+# If the integration edits are already present, finish installing any missing
+# payload files instead of failing the original-baseline checks below.
+$integratedCallbackPattern = '(?s)bool SX_Platform_AT24C256_RateLimitAllow\(void \*context, uint32_t now_ms,\s*uint16_t max_commands_per_second\)\s*\{\s*\(void\)context;\s*return sx_rate_limiter_allow\(&sx_rate_limiter, now_ms,\s*max_commands_per_second\);\s*\}'
+$policyIncludeCount = [regex]::Matches($cproject, '(?m)value="\.\./App/policy/Inc"').Count
+$alreadyIntegrated = ([regex]::IsMatch($platform, $integratedCallbackPattern) -and
+    $platform.Contains('#include "sx_rate_limiter.h"') -and
+    $platform.Contains('static sx_rate_limiter_t sx_rate_limiter;') -and
+    $platform.Contains('sx_rate_limiter_init(&sx_rate_limiter);') -and
+    $platformHeader.Contains('/* Bind EEPROM-backed sequence/policy stores; device-key retrieval remains deny-by-default. */') -and
+    $runtime.Contains('Rate limiting now uses an in-memory token bucket.') -and
+    $policyIncludeCount -eq 2)
+if ($alreadyIntegrated) {
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    foreach ($file in $payloadFiles) {
+        $source = Join-Path -Path $PayloadRoot -ChildPath $file.Source
+        $destination = Join-Path (Join-Path $ProjectRoot 'firmware/stm32') $file.Destination
+        $destinationDirectory = Split-Path -Parent $destination
+        New-Item -ItemType Directory -Force -Path $destinationDirectory | Out-Null
+        if ([System.IO.Path]::GetFullPath($source) -ne [System.IO.Path]::GetFullPath($destination)) {
+            if (Test-Path -LiteralPath $destination -PathType Leaf) {
+                Copy-Item -LiteralPath $destination -Destination ($destination + '.backup-rate-limiter-' + $stamp) -Force
+            }
+            Copy-Item -LiteralPath $source -Destination $destination -Force
+        }
+    }
+    Write-Host 'Rate limiter integration was already applied; payload files are present.' -ForegroundColor Green
+    exit 0
+}
 
 # Validate the expected baseline before writing anything. This prevents applying
 # the patch over a materially different local version without review.
@@ -110,11 +139,11 @@ foreach ($target in @($platformPath, $platformHeaderPath, $runtimePath, $cprojec
 }
 
 # Copy the new module and regression test.
-foreach ($relative in $relativeFiles) {
-    $destination = Join-Path (Join-Path $ProjectRoot 'firmware/stm32') $relative
+foreach ($file in $payloadFiles) {
+    $destination = Join-Path (Join-Path $ProjectRoot 'firmware/stm32') $file.Destination
     $destinationDirectory = Split-Path -Parent $destination
     New-Item -ItemType Directory -Force -Path $destinationDirectory | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PayloadRoot $relative) -Destination $destination -Force
+    Copy-Item -LiteralPath (Join-Path -Path $PayloadRoot -ChildPath $file.Source) -Destination $destination -Force
 }
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
