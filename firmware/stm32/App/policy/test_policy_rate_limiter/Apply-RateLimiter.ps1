@@ -6,12 +6,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
-$PayloadRoot = Join-Path $PSScriptRoot 'payload/firmware/stm32'
+$PayloadRoot = Join-Path $PSScriptRoot 'firmware\stm32\App\policy\test_policy_rate_limiter'
 
 $relativeFiles = @(
     'App/policy/Inc/sx_rate_limiter.h',
     'App/policy/Src/sx_rate_limiter.c',
-    'tests/test_rate_limiter.c'
+    'tests_policy_rate_limiter/test_rate_limiter.c'
 )
 foreach ($relative in $relativeFiles) {
     $source = Join-Path $PayloadRoot $relative

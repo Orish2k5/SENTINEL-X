@@ -62,8 +62,9 @@ sx_runtime_status_t SX_Runtime_Init(void)
     SX_STM32_GetOutputInterface(&sx_runtime_output);
 
     /*
-     * The current v0.2 platform deliberately denies key retrieval and rate limiting.
-     * Thus this runtime can bring up storage/UART but cannot authorize actuator commands.
+     * Device-key retrieval remains deny-by-default until commissioning/key storage
+     * is implemented. Rate limiting now uses an in-memory token bucket. Commands
+     * still cannot be authorized without a provisioned device key and valid policy.
      */
     if (!sx_app_core_init(&sx_runtime_app,
                           sx_runtime_device_id,

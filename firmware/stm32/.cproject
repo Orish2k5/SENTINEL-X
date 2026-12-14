@@ -52,7 +52,8 @@
 									<listOptionValue builtIn="false" value="../App/system/Inc"/>
 									<listOptionValue builtIn="false" value="../App/security/Inc"/>
 									<listOptionValue builtIn="false" value="../App/communication/Inc"/>
-									<listOptionValue builtIn="false" value="../App/storage/Inc"/>
+									<listOptionValue builtIn="false" value="../App/storage/Inc"/>
+									<listOptionValue builtIn="false" value="../App/policy/Inc"/>
 									<listOptionValue builtIn="false" value="../BSP/eeprom_at24c256/Inc"/>
 									<listOptionValue builtIn="false" value="../BSP/nucleo-f411re/Inc"/>
 									<listOptionValue builtIn="false" value="../BSP/tb6612/Inc"/>
@@ -143,7 +144,8 @@
 									<listOptionValue builtIn="false" value="../App/system/Inc"/>
 									<listOptionValue builtIn="false" value="../App/security/Inc"/>
 									<listOptionValue builtIn="false" value="../App/communication/Inc"/>
-									<listOptionValue builtIn="false" value="../App/storage/Inc"/>
+									<listOptionValue builtIn="false" value="../App/storage/Inc"/>
+									<listOptionValue builtIn="false" value="../App/policy/Inc"/>
 									<listOptionValue builtIn="false" value="../BSP/eeprom_at24c256/Inc"/>
 									<listOptionValue builtIn="false" value="../BSP/nucleo-f411re/Inc"/>
 									<listOptionValue builtIn="false" value="../BSP/tb6612/Inc"/>
