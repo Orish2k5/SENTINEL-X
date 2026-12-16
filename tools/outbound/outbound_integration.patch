@@ -1,0 +1,100 @@
+--- a/firmware/stm32/App/security/Inc/sx_crypto_mbedtls.h
++++ b/firmware/stm32/App/security/Inc/sx_crypto_mbedtls.h
+@@ -14,4 +14,14 @@
+                                       size_t authenticated_len,
+                                       const uint8_t received_tag[32]);
+ 
++/* Produces a complete 32-byte HMAC-SHA-256 tag; returns 1 on success. */
++int sx_crypto_sign_hmac_sha256(const uint8_t *key, size_t key_len,
++                               const uint8_t *authenticated_bytes, size_t authenticated_len,
++                               uint8_t tag_out[32]);
++int sx_crypto_mbedtls_sign_callback(void *context,
++                                    const uint8_t key[32],
++                                    const uint8_t *authenticated_bytes,
++                                    size_t authenticated_len,
++                                    uint8_t tag_out[32]);
++
+ #endif /* SX_CRYPTO_MBEDTLS_H */
+--- a/firmware/stm32/App/security/Src/sx_crypto_mbedtls.c
++++ b/firmware/stm32/App/security/Src/sx_crypto_mbedtls.c
+@@ -63,3 +63,42 @@
+     return sx_crypto_verify_hmac_sha256(key, 32u, authenticated_bytes,
+                                         authenticated_len, received_tag);
+ }
++
++int sx_crypto_sign_hmac_sha256(const uint8_t *key, size_t key_len,
++                               const uint8_t *authenticated_bytes, size_t authenticated_len,
++                               uint8_t tag_out[32])
++{
++    const mbedtls_md_info_t *md_info;
++
++    if (tag_out == NULL) {
++        return 0;
++    }
++    sx_secure_zero(tag_out, 32u);
++
++    if ((key == NULL) || (authenticated_bytes == NULL) || (key_len != 32u)) {
++        return 0;
++    }
++
++    md_info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
++    if (md_info == NULL) {
++        return 0;
++    }
++
++    if (mbedtls_md_hmac(md_info, key, key_len, authenticated_bytes,
++                        authenticated_len, tag_out) != 0) {
++        sx_secure_zero(tag_out, 32u);
++        return 0;
++    }
++    return 1;
++}
++
++int sx_crypto_mbedtls_sign_callback(void *context,
++                                    const uint8_t key[32],
++                                    const uint8_t *authenticated_bytes,
++                                    size_t authenticated_len,
++                                    uint8_t tag_out[32])
++{
++    (void)context;
++    return sx_crypto_sign_hmac_sha256(key, 32u, authenticated_bytes,
++                                      authenticated_len, tag_out);
++}
+--- a/firmware/stm32/App/storage/Inc/sx_platform_port_at24c256.h
++++ b/firmware/stm32/App/storage/Inc/sx_platform_port_at24c256.h
+@@ -17,6 +17,9 @@
+ bool SX_Platform_AT24C256_ProvisionBlankDevice(uint64_t initial_inbound_sequence,
+                                                uint64_t initial_outbound_sequence);
+ 
++/* Bind the persistent OUTBOUND sequence journal for STM32 -> Edge envelopes. */
++void SX_Platform_AT24C256_BindOutboundSequenceStore(sx_sequence_store_t *sequence_store);
++
+ /* Bind EEPROM-backed sequence/policy stores and the configured prototype device-key provider. */
+ bool SX_Platform_AT24C256_RateLimitAllow(void *context, uint32_t now_ms,
+                                          uint16_t max_commands_per_second);
+--- a/firmware/stm32/App/storage/Src/sx_platform_port_at24c256.c
++++ b/firmware/stm32/App/storage/Src/sx_platform_port_at24c256.c
+@@ -48,6 +48,23 @@
+                                                     initial_outbound_sequence);
+ }
+ 
++void SX_Platform_AT24C256_BindOutboundSequenceStore(sx_sequence_store_t *sequence_store)
++{
++    if (sequence_store == NULL) {
++        return;
++    }
++    if (!sx_storage_initialized) {
++        sequence_store->context = NULL;
++        sequence_store->load = NULL;
++        sequence_store->commit = NULL;
++        return;
++    }
++
++    sequence_store->context = &sx_persistence;
++    sequence_store->load = sx_persistence_outbound_sequence_load;
++    sequence_store->commit = sx_persistence_outbound_sequence_commit;
++}
++
+ void SX_Platform_AT24C256_BindInterfaces(sx_sequence_store_t *sequence_store,
+                                          sx_key_provider_t *key_provider,
+                                          sx_crypto_provider_t *crypto_provider,

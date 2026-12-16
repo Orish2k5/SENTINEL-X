@@ -1,0 +1,5 @@
+    4833  firmware/stm32/App/communication/Inc/sx_outbound.h
+   12087  firmware/stm32/App/communication/Src/sx_outbound.c
+   10726  firmware/stm32/tests/test_outbound_messages.c
+    3978  README_GD7B_OUTBOUND_VI.md
+    4191  tools/gd7b_outbound_integration.patch
