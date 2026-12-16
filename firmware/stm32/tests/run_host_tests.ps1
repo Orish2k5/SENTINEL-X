@@ -28,8 +28,12 @@ $hwDependent = @(
     'sx_platform_port_template.c', 'sx_crypto_mbedtls.c', 'sx_runtime.c'
 )
 
-# Every Inc/ folder under Core, App and BSP, plus the shared protocol header.
-$includes = @("-I$(Join-Path $repoRoot 'protocol/c')")
+# Test fixture must precede application include directories so host tests never
+# compile against a generated real-device key header.
+$includes = @(
+    "-I$(Join-Path $scriptDir 'key_provisioning')",
+    "-I$(Join-Path $repoRoot 'protocol/c')"
+)
 foreach ($top in 'Core', 'App', 'BSP') {
     Get-ChildItem -Path (Join-Path $stm32Dir $top) -Directory -Recurse -Filter 'Inc' |
         Sort-Object FullName | ForEach-Object { $includes += "-I$($_.FullName)" }

@@ -4,6 +4,7 @@
 #include "sx_at24c256.h"
 #include "sx_at24c256_hal.h"
 #include "sx_crypto_mbedtls.h"
+#include "sx_key_provider_compiled.h"
 #include "sx_persistence_at24c256.h"
 #include "sx_rate_limiter.h"
 
@@ -13,18 +14,6 @@ static sx_at24c256_io_t sx_eeprom_io;
 static sx_persistence_at24c256_t sx_persistence;
 static bool sx_storage_initialized;
 static sx_rate_limiter_t sx_rate_limiter;
-
-static bool sx_key_provider_not_provisioned(void *context, uint8_t key_id,
-                                            uint8_t key_out[SX_DEVICE_KEY_SIZE])
-{
-    (void)context;
-    (void)key_id;
-    (void)key_out;
-    /* No key is compiled into firmware. Replace with the approved key store later. */
-    return false;
-}
-
-
 
 bool SX_Platform_AT24C256_Init(I2C_HandleTypeDef *i2c, uint8_t address_7bit)
 {
@@ -71,8 +60,7 @@ void SX_Platform_AT24C256_BindInterfaces(sx_sequence_store_t *sequence_store,
             sequence_store->commit = NULL;
         }
         if (key_provider != NULL) {
-            key_provider->context = NULL;
-            key_provider->get_key = sx_key_provider_not_provisioned;
+            sx_key_provider_compiled_bind(key_provider);
         }
         if (crypto_provider != NULL) {
             crypto_provider->context = NULL;
@@ -90,8 +78,7 @@ void SX_Platform_AT24C256_BindInterfaces(sx_sequence_store_t *sequence_store,
         sx_persistence_at24c256_bind_app(&sx_persistence, sequence_store, policy_store);
     }
     if (key_provider != NULL) {
-        key_provider->context = NULL;
-        key_provider->get_key = sx_key_provider_not_provisioned;
+        sx_key_provider_compiled_bind(key_provider);
     }
     if (crypto_provider != NULL) {
         crypto_provider->context = NULL;

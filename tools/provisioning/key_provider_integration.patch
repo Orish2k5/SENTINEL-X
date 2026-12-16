@@ -1,0 +1,109 @@
+--- a/firmware/stm32/App/storage/Src/sx_platform_port_at24c256.c
++++ b/firmware/stm32/App/storage/Src/sx_platform_port_at24c256.c
+@@ -4,6 +4,7 @@
+ #include "sx_at24c256.h"
+ #include "sx_at24c256_hal.h"
+ #include "sx_crypto_mbedtls.h"
++#include "sx_key_provider_compiled.h"
+ #include "sx_persistence_at24c256.h"
+ #include "sx_rate_limiter.h"
+ 
+@@ -13,18 +14,6 @@
+ static sx_persistence_at24c256_t sx_persistence;
+ static bool sx_storage_initialized;
+ static sx_rate_limiter_t sx_rate_limiter;
+-
+-static bool sx_key_provider_not_provisioned(void *context, uint8_t key_id,
+-                                            uint8_t key_out[SX_DEVICE_KEY_SIZE])
+-{
+-    (void)context;
+-    (void)key_id;
+-    (void)key_out;
+-    /* No key is compiled into firmware. Replace with the approved key store later. */
+-    return false;
+-}
+-
+-
+ 
+ bool SX_Platform_AT24C256_Init(I2C_HandleTypeDef *i2c, uint8_t address_7bit)
+ {
+@@ -71,8 +60,7 @@
+             sequence_store->commit = NULL;
+         }
+         if (key_provider != NULL) {
+-            key_provider->context = NULL;
+-            key_provider->get_key = sx_key_provider_not_provisioned;
++            sx_key_provider_compiled_bind(key_provider);
+         }
+         if (crypto_provider != NULL) {
+             crypto_provider->context = NULL;
+@@ -90,8 +78,7 @@
+         sx_persistence_at24c256_bind_app(&sx_persistence, sequence_store, policy_store);
+     }
+     if (key_provider != NULL) {
+-        key_provider->context = NULL;
+-        key_provider->get_key = sx_key_provider_not_provisioned;
++        sx_key_provider_compiled_bind(key_provider);
+     }
+     if (crypto_provider != NULL) {
+         crypto_provider->context = NULL;
+
+--- a/firmware/stm32/App/storage/Inc/sx_platform_port_at24c256.h
++++ b/firmware/stm32/App/storage/Inc/sx_platform_port_at24c256.h
+@@ -17,7 +17,7 @@
+ bool SX_Platform_AT24C256_ProvisionBlankDevice(uint64_t initial_inbound_sequence,
+                                                uint64_t initial_outbound_sequence);
+ 
+-/* Bind EEPROM-backed sequence/policy stores; device-key retrieval remains deny-by-default. */
++/* Bind EEPROM-backed sequence/policy stores and the configured prototype device-key provider. */
+ bool SX_Platform_AT24C256_RateLimitAllow(void *context, uint32_t now_ms,
+                                          uint16_t max_commands_per_second);
+ 
+
+--- a/firmware/stm32/tests/run_host_tests.ps1
++++ b/firmware/stm32/tests/run_host_tests.ps1
+@@ -28,8 +28,12 @@
+     'sx_platform_port_template.c', 'sx_crypto_mbedtls.c', 'sx_runtime.c'
+ )
+ 
+-# Every Inc/ folder under Core, App and BSP, plus the shared protocol header.
+-$includes = @("-I$(Join-Path $repoRoot 'protocol/c')")
++# Test fixture must precede application include directories so host tests never
++# compile against a generated real-device key header.
++$includes = @(
++    "-I$(Join-Path $scriptDir 'key_provisioning_test')",
++    "-I$(Join-Path $repoRoot 'protocol/c')"
++)
+ foreach ($top in 'Core', 'App', 'BSP') {
+     Get-ChildItem -Path (Join-Path $stm32Dir $top) -Directory -Recurse -Filter 'Inc' |
+         Sort-Object FullName | ForEach-Object { $includes += "-I$($_.FullName)" }
+ }
+
+--- a/firmware/stm32/tests/run_host_tests.sh
++++ b/firmware/stm32/tests/run_host_tests.sh
+@@ -33,8 +33,12 @@
+   return 1
+ }
+ 
+-# Every Inc/ folder under Core, App and BSP, plus the shared protocol header.
+-INCLUDES=("-I${REPO_ROOT}/protocol/c")
++# Test fixture must precede application include directories so host tests never
++# compile against a generated real-device key header.
++INCLUDES=(
++  "-I${SCRIPT_DIR}/fixtures"
++  "-I${REPO_ROOT}/protocol/c"
++)
+ while IFS= read -r dir; do INCLUDES+=("-I${dir}"); done < <(
+   find "${STM32_DIR}/Core" "${STM32_DIR}/App" "${STM32_DIR}/BSP" -type d -name Inc | sort)
+ 
+
+--- a/.gitignore
++++ b/.gitignore
+@@ -74,3 +74,6 @@
+ *.orig
+ *~
+ output/
++
++# Generated SENTINEL-X device secret header (never commit)
++firmware/stm32/App/security/Inc/sx_device_key_config.h
+

@@ -33,8 +33,12 @@ is_hw_dependent() {
   return 1
 }
 
-# Every Inc/ folder under Core, App and BSP, plus the shared protocol header.
-INCLUDES=("-I${REPO_ROOT}/protocol/c")
+# Test fixture must precede application include directories so host tests never
+# compile against a generated real-device key header.
+INCLUDES=(
+  "-I${SCRIPT_DIR}/fixtures"
+  "-I${REPO_ROOT}/protocol/c"
+)
 while IFS= read -r dir; do INCLUDES+=("-I${dir}"); done < <(
   find "${STM32_DIR}/Core" "${STM32_DIR}/App" "${STM32_DIR}/BSP" -type d -name Inc | sort)
 

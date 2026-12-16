@@ -80,9 +80,9 @@ The following tests must be performed at least one for each key creation method 
 
 #### Resilience for SE drivers
 
-Creating or removing a key in a secure element involves multiple storage modifications (M<sub>1</sub>, ..., M<sub>n</sub>). If the operation is interrupted by a reset at any point, it must be either rolled back or completed.
+Creating or removing a key in a secure element involves multiple storage modifications (M₁, ..., Mₙ). If the operation is interrupted by a reset at any point, it must be either rolled back or completed.
 
-* For each potential interruption point (before M<sub>1</sub>, between M<sub>1</sub> and M<sub>2</sub>, ..., after M<sub>n</sub>), call `mbedtls_psa_crypto_free(); psa_crypto_init()` at that point and check that this either rolls back or completes the operation that was started.
+* For each potential interruption point (before M₁, between M₁ and M₂, ..., after Mₙ), call `mbedtls_psa_crypto_free(); psa_crypto_init()` at that point and check that this either rolls back or completes the operation that was started.
 * This must be done for each key creation method and for key destruction.
 * This must be done for each possible flow, including error cases (e.g. a key creation that fails midway due to `OUT_OF_MEMORY`).
 * The recovery during `psa_crypto_init` can itself be interrupted. Test those interruptions too.

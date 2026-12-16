@@ -74,3 +74,6 @@ Desktop.ini
 *.orig
 *~
 output/
+
+# Generated SENTINEL-X device secret header (never commit)
+firmware/stm32/App/security/Inc/sx_device_key_config.h
