@@ -432,11 +432,6 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
   SX_STM32_UartTxCompleteCallback(huart);
 }
 
-void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
-{
-  SX_STM32_UartTxCompleteCallback(huart);
-}
-
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
   SX_STM32_UartErrorCallback(huart);

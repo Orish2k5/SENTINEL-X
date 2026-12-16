@@ -144,10 +144,18 @@ $txCallback = @(
     '}',
     ''
 ) -join $newline
-$mainNew = $rxMain.Replace($mainText, [System.Text.RegularExpressions.MatchEvaluator]{
-    param($match)
-    return $match.Value + $newline + $txCallback
-}, 1)
+$txCallbackPattern = [regex]::new('void HAL_UART_TxCpltCallback\(UART_HandleTypeDef \*huart\)\r?\n\{\r?\n[ \t]*SX_STM32_UartTxCompleteCallback\(huart\);\r?\n\}\r?\n')
+$txCallbackCount = $txCallbackPattern.Matches($mainText).Count
+if ($txCallbackCount -gt 1) {
+    throw 'main.c already contains multiple HAL_UART_TxCpltCallback blocks. Remove duplicates before retrying.'
+} elseif ($txCallbackCount -eq 1) {
+    $mainNew = $mainText
+} else {
+    $mainNew = $rxMain.Replace($mainText, [System.Text.RegularExpressions.MatchEvaluator]{
+        param($match)
+        return $match.Value + $newline + $txCallback
+    }, 1)
+}
 
 $mockRelative = 'firmware/stm32/tests/mock_hal/main.h'
 $mockPath = Join-Path $repoRoot ($mockRelative -replace '/', '\')
