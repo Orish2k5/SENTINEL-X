@@ -3,6 +3,7 @@
 #include "stm32f4xx_hal.h"
 #include "sx_app_core.h"
 #include "sx_board_config.h"
+#include "sx_event_queue.h"
 #include "sx_platform_port_at24c256.h"
 #include "sx_stm32_adapter.h"
 
@@ -21,8 +22,18 @@ static bool sx_runtime_early_safe_done;
 static bool sx_runtime_ready;
 static sx_runtime_status_t sx_runtime_status = SX_RUNTIME_ERR_EARLY_SAFE_NOT_CALLED;
 
+static sx_event_queue_t sx_runtime_event_queue;
+
+static void sx_runtime_event_sink(void *context, const sx_app_event_t *event)
+{
+    (void)context;
+    /* Queue overflow is observable but never changes the security decision. */
+    (void)sx_event_queue_push(&sx_runtime_event_queue, event);
+}
+
 void SX_Runtime_EarlySafeInit(void)
 {
+    sx_event_queue_init(&sx_runtime_event_queue);
     sx_runtime_ready = false;
     sx_runtime_early_safe_done = true;
     sx_runtime_status = SX_RUNTIME_ERR_EARLY_SAFE_NOT_CALLED;
@@ -78,6 +89,7 @@ sx_runtime_status_t SX_Runtime_Init(void)
         sx_runtime_status = SX_RUNTIME_ERR_SEQUENCE_STORE_UNPROVISIONED_OR_INVALID;
         return sx_runtime_status;
     }
+    sx_app_core_set_event_sink(&sx_runtime_app, sx_runtime_event_sink, NULL);
 
     /* USART1 must already be configured and its global interrupt enabled. */
     if (SX_STM32_StartUartRx() != HAL_OK) {
@@ -117,4 +129,24 @@ bool SX_Runtime_IsReady(void)
 sx_runtime_status_t SX_Runtime_GetStatus(void)
 {
     return sx_runtime_status;
+}
+
+bool SX_Runtime_EventPeek(sx_app_event_t *event_out)
+{
+    return sx_event_queue_peek(&sx_runtime_event_queue, event_out);
+}
+
+bool SX_Runtime_EventPop(sx_app_event_t *event_out)
+{
+    return sx_event_queue_pop(&sx_runtime_event_queue, event_out);
+}
+
+uint8_t SX_Runtime_EventCount(void)
+{
+    return sx_event_queue_count(&sx_runtime_event_queue);
+}
+
+uint32_t SX_Runtime_DroppedEventCount(void)
+{
+    return sx_event_queue_dropped_count(&sx_runtime_event_queue);
 }

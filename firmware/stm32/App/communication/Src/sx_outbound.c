@@ -335,3 +335,79 @@ uint64_t sx_outbound_high_water(const sx_outbound_t *outbound)
 {
     return outbound != NULL ? outbound->high_water_mark : 0u;
 }
+
+bool sx_outbound_ack_from_app_result(const sx_app_result_t *result,
+                                     sx_outbound_ack_t *ack)
+{
+    if ((result == NULL) || (ack == NULL) || !result->ack_required ||
+        (result->execution_state > 2u) ||
+        !sx_valid_uuid(result->correlation_message_id) ||
+        !sx_valid_output_state(result->output_state, result->output_level_permille)) {
+        return false;
+    }
+
+    (void)memset(ack, 0, sizeof(*ack));
+    (void)memcpy(ack->correlation_message_id, result->correlation_message_id,
+                 SX_SIZE_MESSAGE_ID);
+    ack->correlation_sequence = result->correlation_sequence;
+    ack->operation_code = result->operation_code;
+    ack->result_code = (uint16_t)result->result_code;
+    ack->execution_state = result->execution_state;
+    ack->active_policy_version = result->active_policy_version;
+    ack->output_state = result->output_state;
+    ack->output_level_permille = result->output_level_permille;
+    return true;
+}
+
+bool sx_outbound_event_from_app_event(const sx_app_event_t *app_event,
+                                      sx_outbound_event_t *event)
+{
+    if ((app_event == NULL) || (event == NULL) ||
+        !sx_valid_event_code(app_event->event_code) || (app_event->severity > 3u) ||
+        ((!sx_uuid_is_zero(app_event->related_message_id)) &&
+         !sx_valid_uuid(app_event->related_message_id)) ||
+        !sx_valid_output_state(app_event->output_state, app_event->output_level_permille)) {
+        return false;
+    }
+
+    (void)memset(event, 0, sizeof(*event));
+    event->event_code = app_event->event_code;
+    event->severity = app_event->severity;
+    (void)memcpy(event->related_message_id, app_event->related_message_id,
+                 SX_SIZE_MESSAGE_ID);
+    event->active_policy_version = app_event->active_policy_version;
+    event->output_state = app_event->output_state;
+    event->output_level_permille = app_event->output_level_permille;
+    return true;
+}
+
+bool sx_outbound_status_from_app_core(const sx_app_core_t *app,
+                                      uint8_t fw_major, uint8_t fw_minor,
+                                      uint8_t fw_patch, uint32_t uptime_seconds,
+                                      bool uart_link_up, bool event_queue_nonempty,
+                                      sx_outbound_status_t *status)
+{
+    bool safe_mode;
+    if ((app == NULL) || (status == NULL) ||
+        !sx_valid_output_state(app->output_state, app->output_level_permille)) {
+        return false;
+    }
+
+    safe_mode = !app->policy_valid || !app->storage_ready || !app->replay_guard.ready;
+    (void)memset(status, 0, sizeof(*status));
+    status->fw_major = fw_major;
+    status->fw_minor = fw_minor;
+    status->fw_patch = fw_patch;
+    if (safe_mode) status->flags |= SX_STATUS_FLAG_SAFE_MODE;
+    if (uart_link_up) status->flags |= SX_STATUS_FLAG_UART_LINK_UP;
+    if (app->link_seen && app->link_online) status->flags |= SX_STATUS_FLAG_EDGE_WIFI_UP;
+    if (event_queue_nonempty) status->flags |= SX_STATUS_FLAG_EVENT_QUEUE_NONEMPTY;
+    status->active_policy_version = app->policy_valid ? app->active_policy.version : 0u;
+    status->last_rx_sequence = sx_replay_guard_high_water(&app->replay_guard);
+    status->uptime_seconds = uptime_seconds;
+    status->output_state = app->output_state;
+    status->output_level_permille = app->output_level_permille;
+    status->accepted_count = app->accepted_count;
+    status->rejected_count = app->rejected_count;
+    return true;
+}

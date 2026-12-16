@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "sx_app_core.h"
+
 typedef enum {
     SX_RUNTIME_OK = 0,
     SX_RUNTIME_ERR_EARLY_SAFE_NOT_CALLED,
@@ -34,5 +36,9 @@ void SX_Runtime_ForceSafe(void);
 
 bool SX_Runtime_IsReady(void);
 sx_runtime_status_t SX_Runtime_GetStatus(void);
+bool SX_Runtime_EventPeek(sx_app_event_t *event_out);
+bool SX_Runtime_EventPop(sx_app_event_t *event_out);
+uint8_t SX_Runtime_EventCount(void);
+uint32_t SX_Runtime_DroppedEventCount(void);
 
 #endif /* SX_RUNTIME_H */

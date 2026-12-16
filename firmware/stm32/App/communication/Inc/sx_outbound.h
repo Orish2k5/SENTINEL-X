@@ -136,4 +136,19 @@ bool sx_outbound_build_status(sx_outbound_t *outbound,
 
 uint64_t sx_outbound_high_water(const sx_outbound_t *outbound);
 
+/* Convert App Core's authenticated result into the normative ACK payload model. */
+bool sx_outbound_ack_from_app_result(const sx_app_result_t *result,
+                                     sx_outbound_ack_t *ack);
+
+/* Convert App Core event data into the normative EVENT payload model. */
+bool sx_outbound_event_from_app_event(const sx_app_event_t *app_event,
+                                      sx_outbound_event_t *event);
+
+/* Build the STATUS payload model from a consistent App Core snapshot. */
+bool sx_outbound_status_from_app_core(const sx_app_core_t *app,
+                                      uint8_t fw_major, uint8_t fw_minor,
+                                      uint8_t fw_patch, uint32_t uptime_seconds,
+                                      bool uart_link_up, bool event_queue_nonempty,
+                                      sx_outbound_status_t *status);
+
 #endif /* SX_OUTBOUND_H */

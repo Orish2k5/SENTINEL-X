@@ -11,6 +11,17 @@
 #define SX_DEVICE_KEY_SIZE 32u
 #define SX_LINK_TIMEOUT_MS 3000u
 
+#define SX_APP_EVENT_AUTH_FAILURE       0x2001u
+#define SX_APP_EVENT_REPLAY_REJECT      0x2002u
+#define SX_APP_EVENT_POLICY_DENY        0x2003u
+#define SX_APP_EVENT_RATE_LIMIT         0x2004u
+#define SX_APP_EVENT_LINK_LOST          0x2005u
+#define SX_APP_EVENT_STORAGE_FAIL       0x2006u
+#define SX_APP_EVENT_POLICY_APPLIED     0x2007u
+#define SX_APP_EVENT_TAMPER             0x2008u
+#define SX_APP_EVENT_PARAM_REJECT       0x2009u
+#define SX_APP_EVENT_SAFE_MODE_ENTERED  0x200Au
+
 typedef bool (*sx_key_get_fn)(void *context, uint8_t key_id,
                               uint8_t key_out[SX_DEVICE_KEY_SIZE]);
 typedef int (*sx_hmac_verify_fn)(void *context, const uint8_t key[SX_DEVICE_KEY_SIZE],
@@ -20,6 +31,17 @@ typedef bool (*sx_policy_load_fn)(void *context, sx_policy_v1_t *policy);
 typedef bool (*sx_policy_commit_fn)(void *context, const sx_policy_v1_t *policy);
 typedef bool (*sx_rate_limit_allow_fn)(void *context, uint32_t now_ms,
                                        uint16_t max_commands_per_second);
+
+typedef struct {
+    uint16_t event_code;
+    uint8_t severity; /* 0 INFO, 1 WARNING, 2 SECURITY, 3 ERROR */
+    uint8_t related_message_id[SX_SIZE_MESSAGE_ID];
+    uint32_t active_policy_version;
+    uint8_t output_state;
+    uint16_t output_level_permille;
+} sx_app_event_t;
+
+typedef void (*sx_app_event_sink_fn)(void *context, const sx_app_event_t *event);
 
 typedef struct {
     void *context;
@@ -70,6 +92,11 @@ typedef struct {
     uint8_t execution_state; /* 0 rejected, 1 completed, 2 indeterminate */
     uint8_t output_state;    /* 0 off, 1 on, 255 unknown */
     uint16_t output_level_permille;
+    bool ack_required;
+    uint8_t correlation_message_id[SX_SIZE_MESSAGE_ID];
+    uint64_t correlation_sequence;
+    uint16_t operation_code;
+    uint32_t active_policy_version;
 } sx_app_result_t;
 
 typedef struct {
@@ -90,6 +117,16 @@ typedef struct {
     uint32_t last_link_status_ms;
     uint8_t output_state;
     uint16_t output_level_permille;
+    sx_app_event_sink_fn event_sink;
+    void *event_sink_context;
+    uint8_t current_message_type;
+    uint8_t current_message_id[SX_SIZE_MESSAGE_ID];
+    uint64_t current_sequence;
+    uint16_t current_operation_code;
+    bool current_request_authenticated;
+    bool current_ack_required;
+    bool safe_mode_event_reported;
+    bool link_lost_event_reported;
     uint16_t last_nonzero_level_permille;
     uint32_t accepted_count;
     uint32_t rejected_count;
@@ -112,5 +149,7 @@ void sx_app_process_link_status(sx_app_core_t *app, const uint8_t payload[7],
                                 uint32_t now_ms);
 void sx_app_tick(sx_app_core_t *app, uint32_t now_ms);
 void sx_app_force_off(sx_app_core_t *app);
+void sx_app_core_set_event_sink(sx_app_core_t *app,
+                                sx_app_event_sink_fn sink, void *context);
 
 #endif /* SX_APP_CORE_H */

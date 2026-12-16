@@ -4,19 +4,114 @@
 
 static bool sx_policy_struct_valid(const sx_policy_v1_t *policy);
 
+static void sx_app_emit_event(sx_app_core_t *app, uint16_t event_code,
+                              uint8_t severity, bool correlate_request)
+{
+    sx_app_event_t event;
+
+    if ((app == NULL) || (app->event_sink == NULL)) {
+        return;
+    }
+
+    (void)memset(&event, 0, sizeof(event));
+    event.event_code = event_code;
+    event.severity = severity;
+    if (correlate_request && app->current_request_authenticated) {
+        (void)memcpy(event.related_message_id, app->current_message_id,
+                     SX_SIZE_MESSAGE_ID);
+    }
+    event.active_policy_version = app->policy_valid
+        ? app->active_policy.version : 0u;
+    event.output_state = app->output_state;
+    event.output_level_permille = app->output_level_permille;
+    app->event_sink(app->event_sink_context, &event);
+}
+
+static void sx_app_emit_link_lost_once(sx_app_core_t *app)
+{
+    if ((app != NULL) && !app->link_lost_event_reported) {
+        app->link_lost_event_reported = true;
+        sx_app_emit_event(app, SX_APP_EVENT_LINK_LOST, 1u, false);
+    }
+}
+
+static void sx_app_emit_result_event(sx_app_core_t *app,
+                                     sx_app_result_code_t code)
+{
+    if (app == NULL) return;
+
+    switch (code) {
+    case SX_APP_RESULT_HMAC_INVALID:
+    case SX_APP_RESULT_KEY_UNKNOWN:
+        sx_app_emit_event(app, SX_APP_EVENT_AUTH_FAILURE, 2u, false);
+        break;
+    case SX_APP_RESULT_REPLAY:
+        sx_app_emit_event(app, SX_APP_EVENT_REPLAY_REJECT, 2u, true);
+        break;
+    case SX_APP_RESULT_COMMAND_DENIED:
+        sx_app_emit_event(app, SX_APP_EVENT_POLICY_DENY, 2u, true);
+        break;
+    case SX_APP_RESULT_RATE_LIMITED:
+        sx_app_emit_event(app, SX_APP_EVENT_RATE_LIMIT, 1u, true);
+        break;
+    case SX_APP_RESULT_PARAMETER_INVALID:
+    case SX_APP_RESULT_POLICY_VERSION_INVALID:
+    case SX_APP_RESULT_PAYLOAD_INVALID:
+    case SX_APP_RESULT_UNKNOWN_COMMAND:
+        sx_app_emit_event(app, SX_APP_EVENT_PARAM_REJECT, 1u,
+                          app->current_request_authenticated);
+        break;
+    case SX_APP_RESULT_STORAGE_UNAVAILABLE:
+    case SX_APP_RESULT_PERSISTENCE_FAILED:
+        sx_app_emit_event(app, SX_APP_EVENT_STORAGE_FAIL, 3u,
+                          app->current_request_authenticated);
+        break;
+    case SX_APP_RESULT_SAFE_MODE:
+        if (!app->safe_mode_event_reported) {
+            app->safe_mode_event_reported = true;
+            sx_app_emit_event(app, SX_APP_EVENT_SAFE_MODE_ENTERED, 3u, true);
+        }
+        break;
+    case SX_APP_RESULT_LINK_OFFLINE:
+        sx_app_emit_link_lost_once(app);
+        break;
+    case SX_APP_RESULT_SUCCESS:
+        if (app->current_message_type == SX_MSG_POLICY_UPDATE) {
+            app->safe_mode_event_reported = false;
+            sx_app_emit_event(app, SX_APP_EVENT_POLICY_APPLIED, 0u, true);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 static sx_app_result_t sx_result(sx_app_core_t *app, sx_app_result_code_t code,
                                  uint8_t execution_state)
 {
     sx_app_result_t result;
+    (void)memset(&result, 0, sizeof(result));
     result.result_code = code;
     result.execution_state = execution_state;
     result.output_state = app != NULL ? app->output_state : 255u;
     result.output_level_permille = app != NULL ? app->output_level_permille : 65535u;
+    if (app != NULL) {
+        result.ack_required = app->current_ack_required;
+        result.active_policy_version = app->policy_valid
+            ? app->active_policy.version : 0u;
+        if (app->current_request_authenticated) {
+            (void)memcpy(result.correlation_message_id, app->current_message_id,
+                         SX_SIZE_MESSAGE_ID);
+            result.correlation_sequence = app->current_sequence;
+            result.operation_code = app->current_operation_code;
+        }
+    }
     if ((app != NULL) && (code == SX_APP_RESULT_SUCCESS)) {
         app->accepted_count++;
     } else if (app != NULL) {
         app->rejected_count++;
     }
+    sx_app_emit_result_event(app, code);
     return result;
 }
 
@@ -42,6 +137,14 @@ static bool sx_force_output_off(sx_app_core_t *app)
 void sx_app_force_off(sx_app_core_t *app)
 {
     (void)sx_force_output_off(app);
+}
+
+void sx_app_core_set_event_sink(sx_app_core_t *app,
+                                sx_app_event_sink_fn sink, void *context)
+{
+    if (app == NULL) return;
+    app->event_sink = sink;
+    app->event_sink_context = context;
 }
 
 bool sx_app_core_init(sx_app_core_t *app,
@@ -285,6 +388,15 @@ sx_app_result_t sx_app_process_envelope(sx_app_core_t *app,
     uint8_t key[SX_DEVICE_KEY_SIZE];
     sx_replay_result_t replay_result;
 
+    if (app != NULL) {
+        app->current_message_type = 0u;
+        (void)memset(app->current_message_id, 0, sizeof(app->current_message_id));
+        app->current_sequence = 0u;
+        app->current_operation_code = 0u;
+        app->current_request_authenticated = false;
+        app->current_ack_required = false;
+    }
+
     if ((app == NULL) || (envelope == NULL)) {
         return sx_result(app, SX_APP_RESULT_FRAME_INVALID, 0u);
     }
@@ -304,6 +416,11 @@ sx_app_result_t sx_app_process_envelope(sx_app_core_t *app,
         }
         return sx_result(app, SX_APP_RESULT_FRAME_INVALID, 0u);
     }
+
+    app->current_message_type = view.message_type;
+    (void)memcpy(app->current_message_id, view.message_id, SX_SIZE_MESSAGE_ID);
+    app->current_sequence = view.sequence;
+    app->current_operation_code = view.operation_code;
 
     if ((app->key_provider.get_key == NULL) ||
         !app->key_provider.get_key(app->key_provider.context, view.key_id, key)) {
@@ -332,6 +449,7 @@ sx_app_result_t sx_app_process_envelope(sx_app_core_t *app,
             wipe[i] = 0u;
         }
     }
+    app->current_request_authenticated = true;
 
     if (view.message_type == SX_MSG_CMD) {
         if (!sx_command_decode(&view, &command, &parse_error)) {
@@ -373,6 +491,7 @@ sx_app_result_t sx_app_process_envelope(sx_app_core_t *app,
         return sx_result(app, SX_APP_RESULT_PERSISTENCE_FAILED, 0u);
     }
 
+    app->current_ack_required = true;
     if (view.message_type == SX_MSG_POLICY_UPDATE) {
         if ((app->policy_store.commit == NULL) ||
             !app->policy_store.commit(app->policy_store.context, &new_policy)) {
@@ -427,14 +546,24 @@ void sx_app_process_link_status(sx_app_core_t *app, const uint8_t payload[7],
     }
 
     if ((payload[0] > 1u) || (payload[1] > 1u) || (payload[2] != 0u)) {
+        bool was_online = app->link_seen && app->link_online;
         app->link_online = false;
+        if (was_online) sx_app_emit_link_lost_once(app);
         sx_force_output_off(app);
         return;
     }
 
-    app->link_seen = true;
-    app->link_online = (payload[0] == 1u) && (payload[1] == 1u);
-    app->last_link_status_ms = now_ms;
+    {
+        bool was_online = app->link_seen && app->link_online;
+        app->link_seen = true;
+        app->link_online = (payload[0] == 1u) && (payload[1] == 1u);
+        app->last_link_status_ms = now_ms;
+        if (app->link_online) {
+            app->link_lost_event_reported = false;
+        } else if (was_online) {
+            sx_app_emit_link_lost_once(app);
+        }
+    }
     if (!app->link_online) {
         sx_force_output_off(app);
     }
@@ -444,6 +573,11 @@ void sx_app_tick(sx_app_core_t *app, uint32_t now_ms)
 {
     if (app == NULL) {
         return;
+    }
+    if (app->link_seen && app->link_online &&
+        ((uint32_t)(now_ms - app->last_link_status_ms) > SX_LINK_TIMEOUT_MS)) {
+        app->link_online = false;
+        sx_app_emit_link_lost_once(app);
     }
     bool must_be_off = !app->link_seen ||
         ((uint32_t)(now_ms - app->last_link_status_ms) > SX_LINK_TIMEOUT_MS) ||

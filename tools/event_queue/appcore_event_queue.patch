@@ -1,0 +1,464 @@
+--- a/firmware/stm32/App/system/Inc/sx_app_core.h
++++ b/firmware/stm32/App/system/Inc/sx_app_core.h
+@@ -11,5 +11,16 @@
+ #define SX_DEVICE_KEY_SIZE 32u
+ #define SX_LINK_TIMEOUT_MS 3000u
+ 
++#define SX_APP_EVENT_AUTH_FAILURE       0x2001u
++#define SX_APP_EVENT_REPLAY_REJECT      0x2002u
++#define SX_APP_EVENT_POLICY_DENY        0x2003u
++#define SX_APP_EVENT_RATE_LIMIT         0x2004u
++#define SX_APP_EVENT_LINK_LOST          0x2005u
++#define SX_APP_EVENT_STORAGE_FAIL       0x2006u
++#define SX_APP_EVENT_POLICY_APPLIED     0x2007u
++#define SX_APP_EVENT_TAMPER             0x2008u
++#define SX_APP_EVENT_PARAM_REJECT       0x2009u
++#define SX_APP_EVENT_SAFE_MODE_ENTERED  0x200Au
++
+ typedef bool (*sx_key_get_fn)(void *context, uint8_t key_id,
+                               uint8_t key_out[SX_DEVICE_KEY_SIZE]);
+@@ -21,6 +32,17 @@
+ typedef bool (*sx_rate_limit_allow_fn)(void *context, uint32_t now_ms,
+                                        uint16_t max_commands_per_second);
+ 
++typedef struct {
++    uint16_t event_code;
++    uint8_t severity; /* 0 INFO, 1 WARNING, 2 SECURITY, 3 ERROR */
++    uint8_t related_message_id[SX_SIZE_MESSAGE_ID];
++    uint32_t active_policy_version;
++    uint8_t output_state;
++    uint16_t output_level_permille;
++} sx_app_event_t;
++
++typedef void (*sx_app_event_sink_fn)(void *context, const sx_app_event_t *event);
++
+ typedef struct {
+     void *context;
+     bool (*force_off)(void *context);
+@@ -68,6 +90,11 @@
+     uint8_t execution_state; /* 0 rejected, 1 completed, 2 indeterminate */
+     uint8_t output_state;    /* 0 off, 1 on, 255 unknown */
+     uint16_t output_level_permille;
++    bool ack_required;
++    uint8_t correlation_message_id[SX_SIZE_MESSAGE_ID];
++    uint64_t correlation_sequence;
++    uint16_t operation_code;
++    uint32_t active_policy_version;
+ } sx_app_result_t;
+ 
+ typedef struct {
+@@ -90,6 +117,16 @@
+     uint32_t last_link_status_ms;
+     uint8_t output_state;
+     uint16_t output_level_permille;
++    sx_app_event_sink_fn event_sink;
++    void *event_sink_context;
++    uint8_t current_message_type;
++    uint8_t current_message_id[SX_SIZE_MESSAGE_ID];
++    uint64_t current_sequence;
++    uint16_t current_operation_code;
++    bool current_request_authenticated;
++    bool current_ack_required;
++    bool safe_mode_event_reported;
++    bool link_lost_event_reported;
+     uint16_t last_nonzero_level_permille;
+     uint32_t accepted_count;
+     uint32_t rejected_count;
+@@ -117,4 +154,6 @@
+ void sx_app_tick(sx_app_core_t *app, uint32_t now_ms);
+ void sx_app_force_off(sx_app_core_t *app);
++void sx_app_core_set_event_sink(sx_app_core_t *app,
++                                sx_app_event_sink_fn sink, void *context);
+ 
+ #endif /* SX_APP_CORE_H */
+--- a/firmware/stm32/App/system/Src/sx_app_core.c
++++ b/firmware/stm32/App/system/Src/sx_app_core.c
+@@ -5,18 +5,113 @@
+ 
+ static bool sx_policy_struct_valid(const sx_policy_v1_t *policy);
+ 
++static void sx_app_emit_event(sx_app_core_t *app, uint16_t event_code,
++                              uint8_t severity, bool correlate_request)
++{
++    sx_app_event_t event;
++
++    if ((app == NULL) || (app->event_sink == NULL)) {
++        return;
++    }
++
++    (void)memset(&event, 0, sizeof(event));
++    event.event_code = event_code;
++    event.severity = severity;
++    if (correlate_request && app->current_request_authenticated) {
++        (void)memcpy(event.related_message_id, app->current_message_id,
++                     SX_SIZE_MESSAGE_ID);
++    }
++    event.active_policy_version = app->policy_valid
++        ? app->active_policy.version : 0u;
++    event.output_state = app->output_state;
++    event.output_level_permille = app->output_level_permille;
++    app->event_sink(app->event_sink_context, &event);
++}
++
++static void sx_app_emit_link_lost_once(sx_app_core_t *app)
++{
++    if ((app != NULL) && !app->link_lost_event_reported) {
++        app->link_lost_event_reported = true;
++        sx_app_emit_event(app, SX_APP_EVENT_LINK_LOST, 1u, false);
++    }
++}
++
++static void sx_app_emit_result_event(sx_app_core_t *app,
++                                     sx_app_result_code_t code)
++{
++    if (app == NULL) return;
++
++    switch (code) {
++    case SX_APP_RESULT_HMAC_INVALID:
++    case SX_APP_RESULT_KEY_UNKNOWN:
++        sx_app_emit_event(app, SX_APP_EVENT_AUTH_FAILURE, 2u, false);
++        break;
++    case SX_APP_RESULT_REPLAY:
++        sx_app_emit_event(app, SX_APP_EVENT_REPLAY_REJECT, 2u, true);
++        break;
++    case SX_APP_RESULT_COMMAND_DENIED:
++        sx_app_emit_event(app, SX_APP_EVENT_POLICY_DENY, 2u, true);
++        break;
++    case SX_APP_RESULT_RATE_LIMITED:
++        sx_app_emit_event(app, SX_APP_EVENT_RATE_LIMIT, 1u, true);
++        break;
++    case SX_APP_RESULT_PARAMETER_INVALID:
++    case SX_APP_RESULT_POLICY_VERSION_INVALID:
++    case SX_APP_RESULT_PAYLOAD_INVALID:
++    case SX_APP_RESULT_UNKNOWN_COMMAND:
++        sx_app_emit_event(app, SX_APP_EVENT_PARAM_REJECT, 1u,
++                          app->current_request_authenticated);
++        break;
++    case SX_APP_RESULT_STORAGE_UNAVAILABLE:
++    case SX_APP_RESULT_PERSISTENCE_FAILED:
++        sx_app_emit_event(app, SX_APP_EVENT_STORAGE_FAIL, 3u,
++                          app->current_request_authenticated);
++        break;
++    case SX_APP_RESULT_SAFE_MODE:
++        if (!app->safe_mode_event_reported) {
++            app->safe_mode_event_reported = true;
++            sx_app_emit_event(app, SX_APP_EVENT_SAFE_MODE_ENTERED, 3u, true);
++        }
++        break;
++    case SX_APP_RESULT_LINK_OFFLINE:
++        sx_app_emit_link_lost_once(app);
++        break;
++    case SX_APP_RESULT_SUCCESS:
++        if (app->current_message_type == SX_MSG_POLICY_UPDATE) {
++            app->safe_mode_event_reported = false;
++            sx_app_emit_event(app, SX_APP_EVENT_POLICY_APPLIED, 0u, true);
++        }
++        break;
++    default:
++        break;
++    }
++}
++
+ static sx_app_result_t sx_result(sx_app_core_t *app, sx_app_result_code_t code,
+                                  uint8_t execution_state)
+ {
+     sx_app_result_t result;
++    (void)memset(&result, 0, sizeof(result));
+     result.result_code = code;
+     result.execution_state = execution_state;
+     result.output_state = app != NULL ? app->output_state : 255u;
+     result.output_level_permille = app != NULL ? app->output_level_permille : 65535u;
++    if (app != NULL) {
++        result.ack_required = app->current_ack_required;
++        result.active_policy_version = app->policy_valid
++            ? app->active_policy.version : 0u;
++        if (app->current_request_authenticated) {
++            (void)memcpy(result.correlation_message_id, app->current_message_id,
++                         SX_SIZE_MESSAGE_ID);
++            result.correlation_sequence = app->current_sequence;
++            result.operation_code = app->current_operation_code;
++        }
++    }
+     if ((app != NULL) && (code == SX_APP_RESULT_SUCCESS)) {
+         app->accepted_count++;
+     } else if (app != NULL) {
+         app->rejected_count++;
+     }
++    sx_app_emit_result_event(app, code);
+     return result;
+ }
+@@ -40,5 +134,13 @@
+     (void)sx_force_output_off(app);
+ }
+ 
++void sx_app_core_set_event_sink(sx_app_core_t *app,
++                                sx_app_event_sink_fn sink, void *context)
++{
++    if (app == NULL) return;
++    app->event_sink = sink;
++    app->event_sink_context = context;
++}
++
+ bool sx_app_core_init(sx_app_core_t *app,
+                       const uint8_t device_id[SX_SIZE_DEVICE_ID],
+@@ -285,6 +387,15 @@
+     uint8_t key[SX_DEVICE_KEY_SIZE];
+     sx_replay_result_t replay_result;
+ 
++    if (app != NULL) {
++        app->current_message_type = 0u;
++        (void)memset(app->current_message_id, 0, sizeof(app->current_message_id));
++        app->current_sequence = 0u;
++        app->current_operation_code = 0u;
++        app->current_request_authenticated = false;
++        app->current_ack_required = false;
++    }
++
+     if ((app == NULL) || (envelope == NULL)) {
+         return sx_result(app, SX_APP_RESULT_FRAME_INVALID, 0u);
+     }
+@@ -305,5 +416,10 @@
+         return sx_result(app, SX_APP_RESULT_FRAME_INVALID, 0u);
+     }
+ 
++    app->current_message_type = view.message_type;
++    (void)memcpy(app->current_message_id, view.message_id, SX_SIZE_MESSAGE_ID);
++    app->current_sequence = view.sequence;
++    app->current_operation_code = view.operation_code;
++
+     if ((app->key_provider.get_key == NULL) ||
+         !app->key_provider.get_key(app->key_provider.context, view.key_id, key)) {
+@@ -330,6 +446,7 @@
+             wipe[i] = 0u;
+         }
+     }
++    app->current_request_authenticated = true;
+ 
+     if (view.message_type == SX_MSG_CMD) {
+         if (!sx_command_decode(&view, &command, &parse_error)) {
+@@ -373,6 +490,7 @@
+         return sx_result(app, SX_APP_RESULT_PERSISTENCE_FAILED, 0u);
+     }
+ 
++    app->current_ack_required = true;
+     if (view.message_type == SX_MSG_POLICY_UPDATE) {
+         if ((app->policy_store.commit == NULL) ||
+             !app->policy_store.commit(app->policy_store.context, &new_policy)) {
+@@ -429,12 +547,22 @@
+     if ((payload[0] > 1u) || (payload[1] > 1u) || (payload[2] != 0u)) {
++        bool was_online = app->link_seen && app->link_online;
+         app->link_online = false;
++        if (was_online) sx_app_emit_link_lost_once(app);
+         sx_force_output_off(app);
+         return;
+     }
+ 
++    {
++        bool was_online = app->link_seen && app->link_online;
++        app->link_seen = true;
++        app->link_online = (payload[0] == 1u) && (payload[1] == 1u);
++        app->last_link_status_ms = now_ms;
++        if (app->link_online) {
++            app->link_lost_event_reported = false;
++        } else if (was_online) {
++            sx_app_emit_link_lost_once(app);
++        }
++    }
+-    app->link_seen = true;
+-    app->link_online = (payload[0] == 1u) && (payload[1] == 1u);
+-    app->last_link_status_ms = now_ms;
+     if (!app->link_online) {
+         sx_force_output_off(app);
+     }
+@@ -447,6 +575,11 @@
+     if (app == NULL) {
+         return;
+     }
++    if (app->link_seen && app->link_online &&
++        ((uint32_t)(now_ms - app->last_link_status_ms) > SX_LINK_TIMEOUT_MS)) {
++        app->link_online = false;
++        sx_app_emit_link_lost_once(app);
++    }
+     bool must_be_off = !app->link_seen ||
+         ((uint32_t)(now_ms - app->last_link_status_ms) > SX_LINK_TIMEOUT_MS) ||
+         !app->link_online ||
+--- a/firmware/stm32/App/communication/Inc/sx_outbound.h
++++ b/firmware/stm32/App/communication/Inc/sx_outbound.h
+@@ -137,4 +137,19 @@
+ 
+ uint64_t sx_outbound_high_water(const sx_outbound_t *outbound);
+ 
++/* Convert App Core's authenticated result into the normative ACK payload model. */
++bool sx_outbound_ack_from_app_result(const sx_app_result_t *result,
++                                     sx_outbound_ack_t *ack);
++
++/* Convert App Core event data into the normative EVENT payload model. */
++bool sx_outbound_event_from_app_event(const sx_app_event_t *app_event,
++                                      sx_outbound_event_t *event);
++
++/* Build the STATUS payload model from a consistent App Core snapshot. */
++bool sx_outbound_status_from_app_core(const sx_app_core_t *app,
++                                      uint8_t fw_major, uint8_t fw_minor,
++                                      uint8_t fw_patch, uint32_t uptime_seconds,
++                                      bool uart_link_up, bool event_queue_nonempty,
++                                      sx_outbound_status_t *status);
++
+ #endif /* SX_OUTBOUND_H */
+--- a/firmware/stm32/App/communication/Src/sx_outbound.c
++++ b/firmware/stm32/App/communication/Src/sx_outbound.c
+@@ -334,4 +334,80 @@
+ uint64_t sx_outbound_high_water(const sx_outbound_t *outbound)
+ {
+     return outbound != NULL ? outbound->high_water_mark : 0u;
+ }
++
++bool sx_outbound_ack_from_app_result(const sx_app_result_t *result,
++                                     sx_outbound_ack_t *ack)
++{
++    if ((result == NULL) || (ack == NULL) || !result->ack_required ||
++        (result->execution_state > 2u) ||
++        !sx_valid_uuid(result->correlation_message_id) ||
++        !sx_valid_output_state(result->output_state, result->output_level_permille)) {
++        return false;
++    }
++
++    (void)memset(ack, 0, sizeof(*ack));
++    (void)memcpy(ack->correlation_message_id, result->correlation_message_id,
++                 SX_SIZE_MESSAGE_ID);
++    ack->correlation_sequence = result->correlation_sequence;
++    ack->operation_code = result->operation_code;
++    ack->result_code = (uint16_t)result->result_code;
++    ack->execution_state = result->execution_state;
++    ack->active_policy_version = result->active_policy_version;
++    ack->output_state = result->output_state;
++    ack->output_level_permille = result->output_level_permille;
++    return true;
++}
++
++bool sx_outbound_event_from_app_event(const sx_app_event_t *app_event,
++                                      sx_outbound_event_t *event)
++{
++    if ((app_event == NULL) || (event == NULL) ||
++        !sx_valid_event_code(app_event->event_code) || (app_event->severity > 3u) ||
++        ((!sx_uuid_is_zero(app_event->related_message_id)) &&
++         !sx_valid_uuid(app_event->related_message_id)) ||
++        !sx_valid_output_state(app_event->output_state, app_event->output_level_permille)) {
++        return false;
++    }
++
++    (void)memset(event, 0, sizeof(*event));
++    event->event_code = app_event->event_code;
++    event->severity = app_event->severity;
++    (void)memcpy(event->related_message_id, app_event->related_message_id,
++                 SX_SIZE_MESSAGE_ID);
++    event->active_policy_version = app_event->active_policy_version;
++    event->output_state = app_event->output_state;
++    event->output_level_permille = app_event->output_level_permille;
++    return true;
++}
++
++bool sx_outbound_status_from_app_core(const sx_app_core_t *app,
++                                      uint8_t fw_major, uint8_t fw_minor,
++                                      uint8_t fw_patch, uint32_t uptime_seconds,
++                                      bool uart_link_up, bool event_queue_nonempty,
++                                      sx_outbound_status_t *status)
++{
++    bool safe_mode;
++    if ((app == NULL) || (status == NULL) ||
++        !sx_valid_output_state(app->output_state, app->output_level_permille)) {
++        return false;
++    }
++
++    safe_mode = !app->policy_valid || !app->storage_ready || !app->replay_guard.ready;
++    (void)memset(status, 0, sizeof(*status));
++    status->fw_major = fw_major;
++    status->fw_minor = fw_minor;
++    status->fw_patch = fw_patch;
++    if (safe_mode) status->flags |= SX_STATUS_FLAG_SAFE_MODE;
++    if (uart_link_up) status->flags |= SX_STATUS_FLAG_UART_LINK_UP;
++    if (app->link_seen && app->link_online) status->flags |= SX_STATUS_FLAG_EDGE_WIFI_UP;
++    if (event_queue_nonempty) status->flags |= SX_STATUS_FLAG_EVENT_QUEUE_NONEMPTY;
++    status->active_policy_version = app->policy_valid ? app->active_policy.version : 0u;
++    status->last_rx_sequence = sx_replay_guard_high_water(&app->replay_guard);
++    status->uptime_seconds = uptime_seconds;
++    status->output_state = app->output_state;
++    status->output_level_permille = app->output_level_permille;
++    status->accepted_count = app->accepted_count;
++    status->rejected_count = app->rejected_count;
++    return true;
++}
+--- a/firmware/stm32/App/system/Inc/sx_runtime.h
++++ b/firmware/stm32/App/system/Inc/sx_runtime.h
+@@ -4,4 +4,6 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ 
++#include "sx_app_core.h"
++
+ typedef enum {
+@@ -34,4 +36,8 @@
+ bool SX_Runtime_IsReady(void);
+ sx_runtime_status_t SX_Runtime_GetStatus(void);
++bool SX_Runtime_EventPeek(sx_app_event_t *event_out);
++bool SX_Runtime_EventPop(sx_app_event_t *event_out);
++uint8_t SX_Runtime_EventCount(void);
++uint32_t SX_Runtime_DroppedEventCount(void);
+ 
+ #endif /* SX_RUNTIME_H */
+--- a/firmware/stm32/App/system/Src/sx_runtime.c
++++ b/firmware/stm32/App/system/Src/sx_runtime.c
+@@ -4,4 +4,5 @@
+ #include "sx_app_core.h"
+ #include "sx_board_config.h"
++#include "sx_event_queue.h"
+ #include "sx_platform_port_at24c256.h"
+ #include "sx_stm32_adapter.h"
+@@ -20,7 +21,17 @@
+ static bool sx_runtime_early_safe_done;
+ static bool sx_runtime_ready;
+ static sx_runtime_status_t sx_runtime_status = SX_RUNTIME_ERR_EARLY_SAFE_NOT_CALLED;
+ 
++static sx_event_queue_t sx_runtime_event_queue;
++
++static void sx_runtime_event_sink(void *context, const sx_app_event_t *event)
++{
++    (void)context;
++    /* Queue overflow is observable but never changes the security decision. */
++    (void)sx_event_queue_push(&sx_runtime_event_queue, event);
++}
++
+ void SX_Runtime_EarlySafeInit(void)
+ {
++    sx_event_queue_init(&sx_runtime_event_queue);
+     sx_runtime_ready = false;
+@@ -79,4 +90,5 @@
+         return sx_runtime_status;
+     }
++    sx_app_core_set_event_sink(&sx_runtime_app, sx_runtime_event_sink, NULL);
+ 
+     /* USART1 must already be configured and its global interrupt enabled. */
+@@ -117,4 +129,24 @@
+ sx_runtime_status_t SX_Runtime_GetStatus(void)
+ {
+     return sx_runtime_status;
+ }
++
++bool SX_Runtime_EventPeek(sx_app_event_t *event_out)
++{
++    return sx_event_queue_peek(&sx_runtime_event_queue, event_out);
++}
++
++bool SX_Runtime_EventPop(sx_app_event_t *event_out)
++{
++    return sx_event_queue_pop(&sx_runtime_event_queue, event_out);
++}
++
++uint8_t SX_Runtime_EventCount(void)
++{
++    return sx_event_queue_count(&sx_runtime_event_queue);
++}
++
++uint32_t SX_Runtime_DroppedEventCount(void)
++{
++    return sx_event_queue_dropped_count(&sx_runtime_event_queue);
++}
