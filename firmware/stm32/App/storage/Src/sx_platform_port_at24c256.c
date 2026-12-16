@@ -48,6 +48,23 @@ bool SX_Platform_AT24C256_ProvisionBlankDevice(uint64_t initial_inbound_sequence
                                                     initial_outbound_sequence);
 }
 
+void SX_Platform_AT24C256_BindOutboundSequenceStore(sx_sequence_store_t *sequence_store)
+{
+    if (sequence_store == NULL) {
+        return;
+    }
+    if (!sx_storage_initialized) {
+        sequence_store->context = NULL;
+        sequence_store->load = NULL;
+        sequence_store->commit = NULL;
+        return;
+    }
+
+    sequence_store->context = &sx_persistence;
+    sequence_store->load = sx_persistence_outbound_sequence_load;
+    sequence_store->commit = sx_persistence_outbound_sequence_commit;
+}
+
 void SX_Platform_AT24C256_BindInterfaces(sx_sequence_store_t *sequence_store,
                                          sx_key_provider_t *key_provider,
                                          sx_crypto_provider_t *crypto_provider,

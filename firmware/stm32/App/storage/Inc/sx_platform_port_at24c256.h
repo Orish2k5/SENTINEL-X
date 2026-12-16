@@ -17,6 +17,9 @@ bool SX_Platform_AT24C256_Init(I2C_HandleTypeDef *i2c, uint8_t address_7bit);
 bool SX_Platform_AT24C256_ProvisionBlankDevice(uint64_t initial_inbound_sequence,
                                                uint64_t initial_outbound_sequence);
 
+/* Bind the persistent OUTBOUND sequence journal for STM32 -> Edge envelopes. */
+void SX_Platform_AT24C256_BindOutboundSequenceStore(sx_sequence_store_t *sequence_store);
+
 /* Bind EEPROM-backed sequence/policy stores and the configured prototype device-key provider. */
 bool SX_Platform_AT24C256_RateLimitAllow(void *context, uint32_t now_ms,
                                          uint16_t max_commands_per_second);
