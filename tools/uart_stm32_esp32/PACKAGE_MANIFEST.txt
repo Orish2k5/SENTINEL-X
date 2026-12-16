@@ -1,0 +1,17 @@
+SENTINEL-X GĐ7C UART TX package
+Target branch: develop
+Baseline: SENTINEL-X develop source as inspected 2026-12-16
+
+Includes:
+- UART AUTH_ENVELOPE frame encoder; existing RX parser retained.
+- Foreground UART TX FIFO queue (capacity 4).
+- USART1 HAL_UART_Transmit_IT adapter and TX completion callback.
+- App Core result callback for ACK scheduling.
+- Runtime ACK > EVENT > STATUS scheduling.
+- Persistent outbound sequence journal binding.
+- Deterministic HMAC-derived UUIDv8 custom message IDs.
+- TX completion timeout and 3-error retry cap.
+- 3 new host unit tests.
+
+No real Device Key, generated sx_device_key_config.h, or secrets/ content is included.
+No output/actuator architecture or CubeMX pin configuration is changed.

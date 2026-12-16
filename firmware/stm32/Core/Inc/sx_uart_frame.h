@@ -8,6 +8,7 @@
 #include "sentinel_x_protocol_v1.h"
 
 #define SX_UART_FRAME_PAYLOAD_CAPACITY 209u
+#define SX_UART_FRAME_OVERHEAD_SIZE 7u
 #define SX_UART_FRAME_TIMEOUT_MS 100u /* PROPOSED: confirm with ESP32 sender timing. */
 
 typedef struct {
@@ -42,5 +43,11 @@ sx_uart_parse_result_t sx_uart_parser_feed(
     uint8_t byte,
     sx_uart_frame_t *completed_frame);
 uint16_t sx_crc16_ccitt_false(const uint8_t *data, size_t length);
+
+/* Encode one UART frame. CRC covers frame_type + payload_len + payload. */
+bool sx_uart_frame_encode(uint8_t frame_type,
+                          const uint8_t *payload, uint16_t payload_len,
+                          uint8_t *frame_out, size_t frame_capacity,
+                          size_t *frame_length);
 
 #endif /* SX_UART_FRAME_H */

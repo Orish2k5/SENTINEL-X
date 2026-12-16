@@ -43,6 +43,47 @@ uint16_t sx_crc16_ccitt_false(const uint8_t *data, size_t length)
     return (uint16_t)(crc ^ SX_CRC16_CCITT_FALSE_XOROUT);
 }
 
+bool sx_uart_frame_encode(uint8_t frame_type,
+                          const uint8_t *payload, uint16_t payload_len,
+                          uint8_t *frame_out, size_t frame_capacity,
+                          size_t *frame_length)
+{
+    size_t total_length;
+    size_t crc_input_length;
+    uint16_t crc;
+
+    if (frame_length != NULL) {
+        *frame_length = 0u;
+    }
+    if ((payload == NULL) || (frame_out == NULL) || (frame_length == NULL)) {
+        return false;
+    }
+    if (!(((frame_type == SX_UART_FRAME_AUTH_ENVELOPE) &&
+           (payload_len >= 81u) && (payload_len <= SX_UART_FRAME_PAYLOAD_CAPACITY)) ||
+          ((frame_type == SX_UART_FRAME_LINK_STATUS) && (payload_len == 7u)))) {
+        return false;
+    }
+
+    total_length = SX_UART_FRAME_OVERHEAD_SIZE + (size_t)payload_len;
+    if ((total_length > SX_UART_MAX_FRAME_SIZE) || (frame_capacity < total_length)) {
+        return false;
+    }
+
+    frame_out[0] = SX_UART_SOF_0;
+    frame_out[1] = SX_UART_SOF_1;
+    frame_out[2] = frame_type;
+    frame_out[3] = (uint8_t)(payload_len >> 8);
+    frame_out[4] = (uint8_t)payload_len;
+    (void)memcpy(&frame_out[5], payload, payload_len);
+
+    crc_input_length = 3u + (size_t)payload_len;
+    crc = sx_crc16_ccitt_false(&frame_out[2], crc_input_length);
+    frame_out[5u + payload_len] = (uint8_t)(crc >> 8);
+    frame_out[6u + payload_len] = (uint8_t)crc;
+    *frame_length = total_length;
+    return true;
+}
+
 void sx_uart_parser_init(sx_uart_parser_t *parser)
 {
     if (parser != NULL) {

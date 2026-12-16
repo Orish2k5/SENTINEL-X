@@ -1,0 +1,21 @@
+--- a/firmware/stm32/Core/Src/main.c
++++ b/firmware/stm32/Core/Src/main.c
+@@ -452,6 +452,11 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+ {
+   SX_STM32_UartRxCompleteCallback(huart);
+ }
++
++void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
++{
++  SX_STM32_UartTxCompleteCallback(huart);
++}
+ 
+ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+ {
+--- a/firmware/stm32/tests/mock_hal/main.h
++++ b/firmware/stm32/tests/mock_hal/main.h
+@@ -50,5 +50,6 @@ HAL_StatusTypeDef HAL_TIM_PWM_Start(TIM_HandleTypeDef *h, uint32_t channel);
+ HAL_StatusTypeDef HAL_UART_Receive_IT(UART_HandleTypeDef *h, uint8_t *data, uint16_t size);
++HAL_StatusTypeDef HAL_UART_Transmit_IT(UART_HandleTypeDef *h, uint8_t *data, uint16_t size);
+ HAL_StatusTypeDef HAL_UART_AbortReceive_IT(UART_HandleTypeDef *h);
+ #endif
