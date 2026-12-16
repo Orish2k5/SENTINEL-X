@@ -31,7 +31,7 @@ $hwDependent = @(
 # Test fixture must precede application include directories so host tests never
 # compile against a generated real-device key header.
 $includes = @(
-    "-I$(Join-Path $scriptDir 'key_provisioning')",
+    "-I$(Join-Path $scriptDir 'key_provisioning_test')",
     "-I$(Join-Path $repoRoot 'protocol/c')"
 )
 foreach ($top in 'Core', 'App', 'BSP') {

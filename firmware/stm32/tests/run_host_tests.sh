@@ -36,7 +36,7 @@ is_hw_dependent() {
 # Test fixture must precede application include directories so host tests never
 # compile against a generated real-device key header.
 INCLUDES=(
-  "-I${SCRIPT_DIR}/fixtures"
+  "-I${SCRIPT_DIR}/key_provisioning_test"
   "-I${REPO_ROOT}/protocol/c"
 )
 while IFS= read -r dir; do INCLUDES+=("-I${dir}"); done < <(

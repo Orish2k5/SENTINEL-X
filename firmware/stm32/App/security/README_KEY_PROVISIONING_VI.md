@@ -8,7 +8,7 @@ Gói này bổ sung prototype Key Provider cho STM32F411RE, công cụ tạo Dev
 
 - `firmware/stm32/App/security/Inc/sx_key_provider_compiled.h` – API bind Key Provider.
 - `firmware/stm32/App/security/Src/sx_key_provider_compiled.c` – implementation lấy key theo `key_id`.
-- `firmware/stm32/tests/key_provisioning/sx_device_key_config.h` – public test key fixture, chỉ dành cho host test.
+- `firmware/stm32/tests/key_provisioning_test/sx_device_key_config.h` – public test key fixture, chỉ dành cho host test.
 - `firmware/stm32/tests/test_key_provider.c` – unit tests cho Key Provider.
 - `tools/provisioning/generate_device_key.py` – sinh Device Key ngẫu nhiên và hai file provisioning local.
 - `tools/provisioning/key_provider_integration.patch` – thay đổi cần áp dụng vào các file đã tồn tại.

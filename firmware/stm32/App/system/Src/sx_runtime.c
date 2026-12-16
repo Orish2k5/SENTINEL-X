@@ -62,8 +62,7 @@ sx_runtime_status_t SX_Runtime_Init(void)
     SX_STM32_GetOutputInterface(&sx_runtime_output);
 
     /*
-     * Device-key retrieval remains deny-by-default until commissioning/key storage
-     * is implemented. Rate limiting now uses an in-memory token bucket. Commands
+     * Rate limiting now uses an in-memory token bucket. Commands
      * still cannot be authorized without a provisioned device key and valid policy.
      */
     if (!sx_app_core_init(&sx_runtime_app,
