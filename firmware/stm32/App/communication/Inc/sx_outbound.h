@@ -1,6 +1,6 @@
 #ifndef SX_OUTBOUND_H
 #define SX_OUTBOUND_H
-
+//Xây dựng ACK/STATUS/EVENT EnvelopeV1 từ dữ liệu trạng thái trong bộ nhớ đệm sang gói SX_Envelope để gửi đến Edge.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
