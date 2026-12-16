@@ -32,6 +32,7 @@ $hwDependent = @(
 # compile against a generated real-device key header.
 $includes = @(
     "-I$(Join-Path $scriptDir 'key_provisioning_test')",
+    "-I$(Join-Path $scriptDir 'mbedtls_test')",
     "-I$(Join-Path $repoRoot 'protocol/c')"
 )
 foreach ($top in 'Core', 'App', 'BSP') {
