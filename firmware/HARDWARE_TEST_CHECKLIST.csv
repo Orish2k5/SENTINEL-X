@@ -1,0 +1,7 @@
+Test ID,Test item,Acceptance criteria,Result (PASS/FAIL),Evidence/notes
+H0,Wiring inspection,"PB6->GPIO18; PB7->GPIO17; GND common; no 5V on GPIO",,
+H1,Independent boot,"Both boards flash and boot without init failure",,
+H2,ESP32 UART init,"Log: UART1 ready at 115200, correct GPIO pair, SX-001",,
+H3,ESP32 to STM32,"STM32 confirms LINK_STATUS heartbeat every 500ms",,
+H4,STM32 to ESP32,"ESP32 monitor logs accepted STATUS envelope",,
+H5,Link loss and recovery,"STM32 enters offline/safe after >3000ms without LINK_STATUS and recovers",,
