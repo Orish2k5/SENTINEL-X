@@ -1,0 +1,23 @@
+menu "SENTINEL-X UART bridge"
+
+config SX_DEVICE_ID
+    string "SENTINEL-X device ID"
+    default "SX-001"
+    help
+        Device ID encoded in the 16-byte EnvelopeV1 device_id field.
+
+config SX_UART_TX_GPIO
+    int "ESP32-S3 UART1 TX GPIO"
+    range 0 48
+    default 17
+    help
+        Default GPIO17 is U1TXD on ESP32-S3-WROOM-1-N16R8.
+
+config SX_UART_RX_GPIO
+    int "ESP32-S3 UART1 RX GPIO"
+    range 0 48
+    default 18
+    help
+        Default GPIO18 is U1RXD on ESP32-S3-WROOM-1-N16R8.
+
+endmenu

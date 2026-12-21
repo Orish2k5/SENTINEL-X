@@ -1,27 +1,10 @@
-SENTINEL-X GĐ8A UART Bridge Core Package
+SENTINEL-X GĐ8B ESP32-S3 UART Driver Package
 
-Purpose:
-  Portable UART framing and Envelope routing core for ESP32-S3 bridge.
+Base: GĐ8A portable UART Bridge Core.
+Target baseline: ESP32-S3-DevKitC-1-N16R8 / ESP32-S3-WROOM-1-N16R8.
+ESP-IDF baseline: v5.5.7 stable.
+UART1: TX GPIO17, RX GPIO18, 115200 8N1.
+No Wi-Fi/MQTT/TLS in this stage. No Device Key. No HMAC operations.
 
-Files:
-  README_GD8A_VI.md
-  firmware/esp32/components/uart_bridge/CMakeLists.txt
-  firmware/esp32/components/uart_bridge/Inc/sx_uart_frame.h
-  firmware/esp32/components/uart_bridge/Inc/sx_bridge_core.h
-  firmware/esp32/components/uart_bridge/Src/sx_uart_frame.c
-  firmware/esp32/components/uart_bridge/Src/sx_bridge_core.c
-  firmware/esp32/tests/test_uart_bridge_core.c
-  firmware/esp32/tests/run_host_tests.ps1
-  firmware/esp32/tests/run_host_tests.sh
-  tools/apply.ps1
-
-Security:
-  Contains no Device Key, Wi-Fi credential, MQTT password or private certificate.
-
-Validation performed in this package build:
-  Host GCC C11: 56 checks, 0 failures.
-  ASan + UBSan host run: 56 checks, 0 failures.
-  Compiler flags: -Wall -Wextra -Werror -pedantic.
-
-Not performed:
-  ESP-IDF target build, board flashing, physical UART test, Wi-Fi/MQTT test.
+Includes GĐ8A core + GĐ8B ESP-IDF UART driver, link heartbeat, project skeleton,
+host GPIO policy tests, installer, README and SHA256 manifest.
