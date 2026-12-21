@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw "GĐ8A host-test compilation failed." }
 if ($LASTEXITCODE -ne 0) { throw "GĐ8A host tests failed." }
 Remove-Item $outA -Force
 
-$outB = Join-Path $scriptDir "test_gd8b_board_config.exe"
+$outB = Join-Path $scriptDir "test_board_config.exe"
 & $gcc.Source -std=c11 -Wall -Wextra -Werror -pedantic `
     -I (Join-Path $component "Inc") `
     (Join-Path $component "Src/sx_uart_board_config.c") `

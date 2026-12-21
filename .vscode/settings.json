@@ -80,5 +80,6 @@
   "C_Cpp_Runner.showCompilationTime": false,
   "C_Cpp_Runner.useLinkTimeOptimization": false,
   "C_Cpp_Runner.msvcSecureNoWarnings": false,
-  "cmake.sourceDirectory": "E:/Do_an_nganh_KTMT/Sentinel-X/firmware/esp32"
+  "cmake.sourceDirectory": "E:/Do_an_nganh_KTMT/Sentinel-X/firmware/esp32",
+  "idf.currentSetup": "E:\\esp-idf\\.espressif\\v5.5.7\\esp-idf"
 }
